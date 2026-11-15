@@ -62,7 +62,7 @@ if (!roomCode) {
 }
 el.roomCode.textContent = roomCode;
 // 小屋跟放映厅共享同一个房间号，这样两个人换到小屋还是同一对
-if (el.btnHut) el.btnHut.href = '/hut.html?r=' + encodeURIComponent(roomCode);
+if (el.btnHut) el.btnHut.href = '/?r=' + encodeURIComponent(roomCode);
 
 /* ================= 昵称 ================= */
 let myName = sessionStorage.getItem('lx_name') || '';
