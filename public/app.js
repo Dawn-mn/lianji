@@ -772,15 +772,18 @@ async function openLinkPicker() {
     ? '你现在是用 127.0.0.1 打开的 —— 那条只能你自己开。发给对方请用带局域网 / 虚拟局域网 IP 的那几条。'
     : (good.length ? '' : '这台机器现在只有本机地址，对方只能通过虚拟局域网或公网穿透进来。');
 
-  // 手机扫码：编一个局域网地址进二维码，省得对面手打 IP
-  const best = good[0];
+  // 手机扫码：优先用真正同一 WiFi 的那条（VPN 的虚拟 IP 手机不装工具连不上）
+  const best = good.filter((l) => !/虚拟局域网|VPN/i.test(l.label || ''))[0] || good[0];
   if (best) {
+    const isVpn = /虚拟局域网|VPN/i.test(best.label || '');
     const qrUrl = best.url.replace(/\/$/, '') + '/?r=' + encodeURIComponent(roomCode);
     el.linkList.insertAdjacentHTML('beforeend', `<div class="link-qr">
       <img alt="手机扫码打开" src="/api/qr.svg?size=200&u=${encodeURIComponent(qrUrl)}">
       <div class="qr-say">
         <b>手机扫码直接进</b>
-        <span class="muted">要连同一个 WiFi（或同一条 Radmin 网络）。扫不动就用手打上面那条地址。</span>
+        <span class="muted">${isVpn
+          ? '手机也得挂着同一个虚拟局域网工具才连得上。'
+          : '手机连同一个 WiFi（或同网段）就行。扫不动就手打上面那条地址。'}</span>
       </div>
     </div>`);
   }
