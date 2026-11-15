@@ -38,6 +38,10 @@
   header .mem span{font-size:11.5px; padding:2px 8px; border-radius:99px; background:#fff9; border:1px solid var(--line)}
   header a{font-size:12px; color:#b3717f; text-decoration:none; border:1px solid var(--line);
     background:#fff9; padding:5px 10px; border-radius:99px}
+  header button.gear{border:1px solid var(--line); background:#fff9; color:#b3717f; font:inherit; font-size:14px;
+    width:32px; height:32px; border-radius:50%; cursor:pointer; display:inline-flex; align-items:center;
+    justify-content:center; padding:0; flex:none}
+  header button.gear:hover{background:#fff; box-shadow:0 4px 12px #c58b9c33}
 
   /* 房间：一个"平面小屋"。地板线 + 家具都是形状，不是图，方便以后换成画 */
   .room{position:relative; flex:1; margin:8px 18px 0; border-radius:22px; overflow:hidden;
@@ -123,6 +127,29 @@
   .acts button.primary{background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff}
   .hint{font-size:11.5px; color:var(--dim)}
 
+  /* 设置弹窗 */
+  .modal{position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center;
+    background:#3b2b3433; backdrop-filter:blur(3px); padding:16px}
+  .modal-card{width:min(430px,100%); max-height:86vh; overflow-y:auto; background:var(--cream);
+    border-radius:18px; padding:20px 20px 16px; box-shadow:0 24px 60px #7a4a5c3d; border:1px solid #fff}
+  .modal-card h2{margin:0 0 4px; font-size:16px}
+  .modal-card .sub{margin:0 0 14px; font-size:11.5px; color:var(--dim); line-height:1.7}
+  .grp{border-top:1px solid var(--line); padding:12px 0 6px}
+  .grp:first-of-type{border-top:0; padding-top:2px}
+  .grp h3{margin:0 0 6px; font-size:11.5px; color:#b3717f; letter-spacing:.6px}
+  .row{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 0; font-size:13px}
+  .row em{font-style:normal; font-size:10.5px; color:var(--dim); margin-left:6px}
+  .row select{font:inherit; font-size:12.5px; padding:5px 8px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink)}
+  .row input[type=checkbox]{appearance:none; -webkit-appearance:none; width:38px; height:22px; border-radius:99px;
+    background:#e9d6dd; position:relative; cursor:pointer; transition:.18s; flex:none; margin:0}
+  .row input[type=checkbox]::after{content:""; position:absolute; top:3px; left:3px; width:16px; height:16px;
+    border-radius:50%; background:#fff; transition:.18s; box-shadow:0 1px 3px #0002}
+  .row input[type=checkbox]:checked{background:linear-gradient(90deg,#ffb3c8,#ff85a8)}
+  .row input[type=checkbox]:checked::after{left:19px}
+  .dim{font-size:11.5px; color:var(--dim); margin:2px 0 0; line-height:1.7}
+  .modal-card > .ok{margin-top:16px; width:100%; border:0; font:inherit; font-size:13.5px; padding:11px;
+    border-radius:12px; background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff; cursor:pointer}
+
   /* 手机竖屏：头部挤成两行就难看，先保住标题和按钮，次要信息让位 */
   @media (max-width:560px){
     header{padding:10px 12px 4px; gap:8px; flex-wrap:nowrap; overflow:hidden}
@@ -159,6 +186,7 @@
     <span class="room" id="roomCode">—</span>
     <div class="grow"></div>
     <div class="mem" id="members"></div>
+    <button class="gear" id="btnSettings" title="设置" aria-label="设置">⚙</button>
   </header>
 
   <div class="room" id="room">
@@ -204,6 +232,40 @@
   </footer>
 </div>
 
+<!-- 设置：都是"你这台电脑上"的偏好，不写进房间，所以不会互相覆盖 -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal-card">
+    <h2>设置</h2>
+    <p class="sub">这些只存在你这台电脑上，改的是你自己看到的，不会影响 TA。</p>
+
+    <div class="grp">
+      <h3>互动</h3>
+      <label class="row"><span>允许互动（拍一拍、喂猫）</span><input type="checkbox" data-pref="interact"></label>
+      <label class="row"><span>允许负面互动<em>默认关</em></span><input type="checkbox" data-pref="interactNeg"></label>
+      <label class="row"><span>互动音效</span><input type="checkbox" data-pref="sfx"></label>
+    </div>
+
+    <div class="grp">
+      <h3>播放</h3>
+      <label class="row"><span>默认音质</span>
+        <select data-pref="quality">
+          <option value="30216">流畅 64k</option>
+          <option value="30232">标准 132k</option>
+          <option value="30280">高品质 320k</option>
+        </select>
+      </label>
+      <label class="row"><span>自动播放下一首</span><input type="checkbox" data-pref="autoplayNext"></label>
+    </div>
+
+    <div class="grp">
+      <h3>账号</h3>
+      <p class="dim">B 站登录在放映厅右上角的「👤 登录」，登录后搜索更稳、能看更高画质。</p>
+    </div>
+
+    <button class="ok" id="btnCloseSettings">关闭</button>
+  </div>
+</div>
+
 <script>
 (() => {
   const el = {
@@ -218,6 +280,7 @@
     hint: document.getElementById('hint'),
     tv: document.getElementById('tv'),
     headphone: document.getElementById('headphone'),
+    btnSettings: document.getElementById('btnSettings'),
   };
 
   const q = new URLSearchParams(location.search);
@@ -226,6 +289,43 @@
 
   const myName = sessionStorage.getItem('lx_name') || ('观众' + Math.random().toString(36).slice(2, 4).toUpperCase());
   sessionStorage.setItem('lx_name', myName);
+
+  /* ---------------- 本地偏好（不存服务端，两人互不覆盖） ---------------- */
+  const PREF_KEY = 'lx_prefs';
+  const PREF_DEFAULTS = { interact: true, interactNeg: false, sfx: true, quality: '30280', autoplayNext: true };
+  function loadPrefs() {
+    const out = { ...PREF_DEFAULTS };
+    try {
+      const raw = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+      for (const k of Object.keys(PREF_DEFAULTS)) {
+        if (typeof raw[k] === typeof PREF_DEFAULTS[k]) out[k] = raw[k];
+      }
+    } catch { /* 存了坏 JSON 就当没存过，别让整页白屏 */ }
+    return out;
+  }
+  const prefs = loadPrefs();
+  function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch {} }
+  function syncPrefsUI() {
+    document.querySelectorAll('[data-pref]').forEach((n) => {
+      const k = n.dataset.pref;
+      if (n.type === 'checkbox') n.checked = !!prefs[k]; else n.value = prefs[k];
+    });
+  }
+  document.querySelectorAll('[data-pref]').forEach((n) => {
+    n.addEventListener('change', () => {
+      const k = n.dataset.pref;
+      prefs[k] = n.type === 'checkbox' ? n.checked : n.value;
+      savePrefs();
+    });
+  });
+
+  const settingsModal = document.getElementById('settingsModal');
+  function openSettings() { syncPrefsUI(); settingsModal.hidden = false; }
+  function closeSettings() { settingsModal.hidden = true; }
+  el.btnSettings.addEventListener('click', openSettings);
+  document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
+  settingsModal.addEventListener('click', (e) => { if (e.target === settingsModal) closeSettings(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !settingsModal.hidden) closeSettings(); });
 
   const S = { me: null, pet: { hunger: 70, mood: 60, x: 50 }, walkTimer: 0 };
 
