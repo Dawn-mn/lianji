@@ -569,6 +569,8 @@
 
   connect();
   wander();
+  // 点电视跳去放映厅时先主动告辞：成员列表里就不会留一条僵尸等 45 秒
+  addEventListener('pagehide', () => send({ t: 'bye' }));
 })();
 </script>
 </body>

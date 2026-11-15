@@ -509,6 +509,10 @@ wss.on('connection', (ws) => {
 
     if (t === 'ping') { send({ t: 'pong', t0: msg.t0, serverNow: Date.now() }); return; }
 
+    // 主动告辞：在小屋和放映厅之间来回跳时，浏览器有时来不及发 close，
+    // 客户端在 pagehide 里先吼一声，成员列表就不会留一条"僵尸"等 45 秒
+    if (t === 'bye') { try { ws.close(); } catch {} return; }
+
     if (t === 'rtc') {
       const peer = room.members.get(msg.to);
       if (peer && peer.ws.readyState === 1) peer.ws.send(JSON.stringify({ t: 'rtc', from: client.id, data: msg.data }));

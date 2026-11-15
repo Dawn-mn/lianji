@@ -1079,6 +1079,9 @@ renderMembers();
 updateSyncPill();
 setTimeout(() => { if (!S.gotVideo) el.inputVideo.focus(); }, 300);
 
+// 点「🏠 小屋」跳去主页时先主动告辞，别在成员列表里留僵尸等 45 秒
+addEventListener('pagehide', () => send({ t: 'bye' }));
+
 // 从 URL 带视频进来
 const vParam = url.searchParams.get('v');
 if (vParam) el.inputVideo.value = vParam;
