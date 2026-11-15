@@ -771,6 +771,19 @@ async function openLinkPicker() {
   el.linkHint.textContent = meLocal
     ? '你现在是用 127.0.0.1 打开的 —— 那条只能你自己开。发给对方请用带局域网 / 虚拟局域网 IP 的那几条。'
     : (good.length ? '' : '这台机器现在只有本机地址，对方只能通过虚拟局域网或公网穿透进来。');
+
+  // 手机扫码：编一个局域网地址进二维码，省得对面手打 IP
+  const best = good[0];
+  if (best) {
+    const qrUrl = best.url.replace(/\/$/, '') + '/?r=' + encodeURIComponent(roomCode);
+    el.linkList.insertAdjacentHTML('beforeend', `<div class="link-qr">
+      <img alt="手机扫码打开" src="/api/qr.svg?size=200&u=${encodeURIComponent(qrUrl)}">
+      <div class="qr-say">
+        <b>手机扫码直接进</b>
+        <span class="muted">要连同一个 WiFi（或同一条 Radmin 网络）。扫不动就用手打上面那条地址。</span>
+      </div>
+    </div>`);
+  }
 }
 
 function escapeAttr(s) { return escapeHtml(s); }

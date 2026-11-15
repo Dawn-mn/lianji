@@ -291,6 +291,30 @@ async function handleQrNew(req, res) {
   }
 }
 
+/* 把任意 http(s) 地址画成二维码图片 —— 手机扫一下就进房间，不用手打 IP */
+function handleQrSvg(req, res, query) {
+  const raw = query.get('u') || '';
+  const size = Math.min(600, Math.max(80, parseInt(query.get('size') || '160', 10) || 160));
+  let u;
+  try { u = new URL(raw); } catch { return sendJSON(res, 400, { error: '地址格式不对' }); }
+  if (!/^https?:$/.test(u.protocol) || raw.length > 600) {
+    return sendJSON(res, 400, { error: '只支持 http/https 地址' });
+  }
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(raw);
+    qr.make();
+    const svg = qr.createSvgTag({ cellSize: Math.max(2, Math.round(size / 33)), margin: 2, scalable: true });
+    res.writeHead(200, {
+      'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(svg);
+  } catch (e) {
+    sendJSON(res, 500, { error: e.message || '生成二维码失败' });
+  }
+}
+
 async function handleQrPoll(req, res, query) {
   const key = query.get('key') || '';
   try {
@@ -398,6 +422,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/api/login') return void handleLogin(req, res);
   if (u.pathname === '/api/qr') return void handleQrNew(req, res);
   if (u.pathname === '/api/qr/poll') return void handleQrPoll(req, res, u.searchParams);
+  if (u.pathname === '/api/qr.svg') return void handleQrSvg(req, res, u.searchParams);
   if (u.pathname === '/img') return void handleImage(req, res, u.searchParams);
   if (u.pathname === '/api/links') {
     return sendJSON(res, 200, { port: PORT, links: candidateLinks(), local: /^(127\.|::1$|localhost)/.test(remote) });

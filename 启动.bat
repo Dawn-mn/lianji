@@ -1,12 +1,13 @@
 @echo off
 chcp 65001 >nul
-title 一起看 · 线上放映厅
+title 一起看 · 启动器（调试用）
 cd /d "%~dp0"
-if not exist node_modules (
-  echo 首次运行，正在安装依赖...
-  call npm install
-)
-node server.js
+echo 正在启动「一起看」……浏览器会自动打开，这个窗口跑完就自己关。
+echo 日常用请双击桌面图标（或 启动.vbs），那个不会弹黑窗口。
 echo.
-echo 服务已停止。按任意键关闭窗口。
-pause >nul
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\launch.ps1" -NoTray
+if errorlevel 1 (
+  echo.
+  echo 启动失败：把上面的信息发我，或者看 server.err.log
+  pause >nul
+)
