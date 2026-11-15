@@ -150,6 +150,34 @@
   .modal-card > .ok{margin-top:16px; width:100%; border:0; font:inherit; font-size:13.5px; padding:11px;
     border-radius:12px; background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff; cursor:pointer}
 
+  /* 迷你播放条：浮在小屋上面，只有 ⠿ 把手能拖（避免和进度条抢手指） */
+  .listen-bar{position:fixed; left:0; top:0; z-index:50; display:flex; align-items:center; gap:9px;
+    padding:8px 10px 8px 4px; width:min(400px,92vw); background:#fff; border:1px solid var(--line);
+    border-radius:16px; box-shadow:0 16px 40px #7a4a5c3d}
+  .listen-bar .drag{cursor:grab; color:#d3b3c0; font-size:16px; padding:4px 7px; flex:none;
+    touch-action:none; user-select:none; -webkit-user-select:none}
+  .listen-bar .drag:active{cursor:grabbing; color:var(--pink)}
+  .listen-bar .disc{width:36px; height:36px; border-radius:50%; flex:none; position:relative;
+    background:conic-gradient(from 0deg,#fbd0de,#f0aec4,#fbd0de); box-shadow:inset 0 0 0 1px #ffffffaa, 0 4px 12px #c58b9c44}
+  .listen-bar .disc::after{content:""; position:absolute; inset:13px; border-radius:50%; background:#fffafc; box-shadow:inset 0 0 0 1px var(--line)}
+  .listen-bar .meta{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; cursor:pointer}
+  .listen-bar .meta b{font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .listen-bar .meta span{font-size:10.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .listen-bar .ib{border:0; background:#fff2f6; color:#b3717f; width:30px; height:30px; border-radius:50%;
+    cursor:pointer; font-size:12px; display:inline-flex; align-items:center; justify-content:center; flex:none; padding:0}
+  .listen-bar .ib:hover{background:#ffe3ec}
+  .listen-bar .ib:active{transform:translateY(1px)}
+
+  .listen-panel{position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:60;
+    width:min(360px,92vw); background:#fff; border:1px solid var(--line); border-radius:18px;
+    padding:16px; box-shadow:0 24px 60px #7a4a5c3d}
+  .listen-panel .lp-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; font-size:14px}
+  .listen-panel .lp-head button{border:0; background:#fff2f6; color:#b3717f; width:26px; height:26px;
+    border-radius:50%; cursor:pointer; font-size:12px; padding:0}
+  .listen-panel input{width:100%; font:inherit; font-size:13px; padding:9px 11px; border-radius:11px;
+    border:1px solid var(--line); background:#fffafc; color:var(--ink)}
+  .listen-panel input:disabled{opacity:.7}
+
   /* 手机竖屏：头部挤成两行就难看，先保住标题和按钮，次要信息让位 */
   @media (max-width:560px){
     header{padding:10px 12px 4px; gap:8px; flex-wrap:nowrap; overflow:hidden}
@@ -264,6 +292,25 @@
 
     <button class="ok" id="btnCloseSettings">关闭</button>
   </div>
+</div>
+
+<!-- 迷你播放条：M1 只是把位置/拖动/记忆做出来，M2 才真的放歌 -->
+<div class="listen-bar" id="listenBar" hidden>
+  <span class="drag" id="listenDrag" title="按住拖动（双击复位）" aria-label="拖动">⠿</span>
+  <div class="disc" aria-hidden="true"></div>
+  <div class="meta" id="listenMeta">
+    <b id="lbTitle">还没有放歌</b>
+    <span id="lbSub">M2 才有歌，先把位置做好</span>
+  </div>
+  <button class="ib" id="lbPlay" title="播放/暂停">▶</button>
+  <button class="ib" id="lbNext" title="下一首">⏭</button>
+  <button class="ib" id="lbClose" title="收起">✕</button>
+</div>
+
+<div class="listen-panel" id="listenPanel" hidden>
+  <div class="lp-head"><b>一起听</b><button id="lpClose" aria-label="关闭">✕</button></div>
+  <input id="lpSearch" placeholder="搜歌（M2 才有结果）" disabled>
+  <p class="dim">M2 才接 B 站音频。现在这块只是个空浮层，位置和尺寸先定下来，免得以后返工。</p>
 </div>
 
 <script>
@@ -426,10 +473,83 @@
   function goTheater() {
     location.href = '/theater.html?r=' + encodeURIComponent(roomCode);
   }
-  function openListen() {
-    // M1 先占位，M2 才真的放歌
-    showBubble('一起听还在装修：M2 才能放歌');
+
+  /* ---------------- 迷你播放条：位置记忆 + 拖动（M2 才放歌） ---------------- */
+  const bar = document.getElementById('listenBar');
+  const barDrag = document.getElementById('listenDrag');
+  const listenPanel = document.getElementById('listenPanel');
+  const BAR_DEFAULT = { xPct: 0.72, yPct: 0.84 };
+
+  function loadBarPos() {
+    try {
+      const o = JSON.parse(localStorage.getItem('lx_bar') || '{}');
+      if (typeof o.xPct === 'number' && typeof o.yPct === 'number') return o;
+    } catch { /* 坏值就当没有 */ }
+    return { ...BAR_DEFAULT };
   }
+  let barPos = loadBarPos();
+  function saveBarPos() { try { localStorage.setItem('lx_bar', JSON.stringify(barPos)); } catch {} }
+
+  function barBox() {
+    const w = bar.offsetWidth || 320, h = bar.offsetHeight || 56;
+    return { w, h, maxX: Math.max(1, innerWidth - w - 8), maxY: Math.max(1, innerHeight - h - 8) };
+  }
+  function placeBar() {
+    if (bar.hidden) return;
+    const b = barBox();
+    const x = Math.min(Math.max(8, Math.round(barPos.xPct * b.maxX)), b.maxX);
+    const y = Math.min(Math.max(8, Math.round(barPos.yPct * b.maxY)), b.maxY);
+    bar.style.left = x + 'px';
+    bar.style.top = y + 'px';
+  }
+
+  function openListen() {
+    bar.hidden = false;
+    placeBar();
+  }
+  function closeListen() { bar.hidden = true; }
+
+  let dragOn = false, grabX = 0, grabY = 0;
+  barDrag.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    dragOn = true;
+    try { barDrag.setPointerCapture(e.pointerId); } catch { /* 捕获失败也能拖：move/up 挂在 window 上 */ }
+    const r = bar.getBoundingClientRect();
+    grabX = e.clientX - r.left;
+    grabY = e.clientY - r.top;
+  });
+  // move/up 一律挂 window：不依赖 pointer capture，鼠标/触屏/笔都靠得住
+  addEventListener('pointermove', (e) => {
+    if (!dragOn) return;
+    const b = barBox();
+    const x = Math.min(Math.max(8, e.clientX - grabX), b.maxX);
+    const y = Math.min(Math.max(8, e.clientY - grabY), b.maxY);
+    bar.style.left = x + 'px';
+    bar.style.top = y + 'px';
+  });
+  addEventListener('pointerup', () => {
+    if (!dragOn) return;
+    dragOn = false;
+    const b = barBox();
+    let x = parseFloat(bar.style.left) || 8, y = parseFloat(bar.style.top) || 8;
+    // 离边缘很近就吸附过去，别留一条缝
+    if (x < 48) x = 8; else if (x > b.maxX - 40) x = b.maxX;
+    if (y < 48) y = 8; else if (y > b.maxY - 40) y = b.maxY;
+    bar.style.left = x + 'px';
+    bar.style.top = y + 'px';
+    barPos = { xPct: x / b.maxX, yPct: y / b.maxY };
+    saveBarPos();
+  });
+  addEventListener('pointercancel', () => { dragOn = false; });
+  barDrag.addEventListener('dblclick', () => { barPos = { ...BAR_DEFAULT }; placeBar(); saveBarPos(); });
+
+  addEventListener('resize', placeBar);
+  document.getElementById('lbClose').addEventListener('click', closeListen);
+  document.getElementById('listenMeta').addEventListener('click', () => { listenPanel.hidden = false; });
+  document.getElementById('lpClose').addEventListener('click', () => { listenPanel.hidden = true; });
+  document.getElementById('lbPlay').addEventListener('click', () => showBubble('M2 才有歌可放'));
+  document.getElementById('lbNext').addEventListener('click', () => showBubble('M2 才有歌可放'));
+
   el.tv.addEventListener('click', goTheater);
   el.headphone.addEventListener('click', openListen);
   // 键盘也能进（tabindex 已在 HTML 里）
