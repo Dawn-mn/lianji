@@ -56,7 +56,10 @@ function sendJSON(res, code, obj) {
 
 function serveStatic(req, res) {
   let rel = decodeURIComponent((req.url || '/').split('?')[0]);
-  if (rel === '/' || rel === '') rel = '/index.html';
+  // 站点结构：/ = 小屋（主页），/theater.html = 放映厅。
+  // 不做 302：/hut.html 与 /index.html 仍可直接访问，旧书签不会破。
+  if (rel === '/' || rel === '') rel = '/hut.html';
+  else if (rel === '/theater.html') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
   fs.stat(file, (err, st) => {
