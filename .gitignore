@@ -1,0 +1,15 @@
+# 依赖：重新 npm install 就能装回来，不需要进版本库（几千个文件）
+node_modules/
+
+# 密钥：登录 B 站后存下来的 Cookie，绝对不能提交
+cookies.txt
+
+# 日志、临时文件
+*.log
+*.tmp
+*.bak
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+desktop.ini

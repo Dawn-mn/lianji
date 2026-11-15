@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>一起看 · 线上放映厅</title>
+<link rel="stylesheet" href="/style.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>" />
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ 放映区 ============ -->
+  <main class="stage-wrap">
+    <header class="topbar">
+      <div class="brand">🎬 <span>一起看</span></div>
+      <div class="now" id="nowTitle">还没有选片</div>
+      <div class="top-actions">
+        <span class="pill" id="syncPill" title="与另一端的播放进度差">未连接</span>
+        <button class="ghost" id="btnLogin" title="登录 B 站：1080P / 4K、搜索更稳">👤 登录</button>
+        <a class="ghost" id="btnHut" href="/hut.html" title="两个人的小屋：一起养一只猫">🏠 小屋</a>
+        <button class="ghost" id="btnShare">🔗 邀请</button>
+      </div>
+    </header>
+
+    <div class="stage" id="stage">
+      <video id="vid" playsinline preload="auto" crossorigin="anonymous"></video>
+      <audio id="aud" preload="auto" crossorigin="anonymous"></audio>
+
+      <div class="placeholder" id="placeholder">
+        <div class="ph-card">
+          <h1>放点什么呢</h1>
+          <p>粘贴 B 站视频链接 / BV 号，两个人就能同步看</p>
+          <div class="ph-row">
+            <input id="inputVideo" placeholder="粘贴链接 / BV 号，或直接打字搜索" />
+            <button class="primary" id="btnLoad">载入</button>
+          </div>
+          <div class="ph-tip" id="phTip">链接、BV/av/ep 号都能认；不是链接就当成关键词去 B 站搜 · 换片时两边一起跳转 · 支持分P</div>
+        </div>
+      </div>
+
+      <div class="bigplay" id="bigPlay" hidden>▶</div>
+      <div class="buffering" id="buffering" hidden><span class="spin"></span> 缓冲中…</div>
+      <div class="peer-wait" id="peerWait" hidden>对方正在缓冲，稍等一下…</div>
+      <div class="toast" id="toast" hidden></div>
+
+      <!-- 控制条 -->
+      <div class="controls" id="controls">
+        <div class="progress" id="progress">
+          <div class="track"></div>
+          <div class="buf" id="buf"></div>
+          <div class="played" id="played"></div>
+          <div class="knob" id="knob"></div>
+        </div>
+        <div class="ctrl-row">
+          <button class="icon" id="btnPlay" title="播放/暂停 (空格)">▶</button>
+          <div class="time"><span id="cur">00:00</span> / <span id="dur">00:00</span></div>
+          <div class="spacer"></div>
+          <div class="vol-wrap">
+            <button class="icon" id="btnMute" title="静音">🔊</button>
+            <input type="range" id="vol" min="0" max="100" value="100" />
+          </div>
+          <select id="qn" title="画质"><option value="0">自动</option></select>
+          <button class="icon" id="btnFs" title="全屏">⛶</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="under">
+      <div class="chips" id="pages"></div>
+      <div class="under-right">
+        <label class="switch"><input type="checkbox" id="autoWait" /> 对方卡顿时自动暂停</label>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ 侧栏 ============ -->
+  <aside class="side">
+    <div class="side-head">
+      <div class="room">
+        <div class="room-label">放映厅</div>
+        <div class="room-code" id="roomCode">----</div>
+      </div>
+      <div class="who" id="who">你</div>
+    </div>
+
+    <div class="search-bar">
+      <span class="s-icon">🔍</span>
+      <input id="searchInput" placeholder="贴链接/BV 号，或打字搜片，回车" />
+      <button class="s-clear" id="btnSearchClear" title="清空" hidden>✕</button>
+    </div>
+    <div class="search-panel" id="searchPanel" hidden></div>
+
+    <div class="members" id="members"></div>
+
+    <div class="chat" id="chatList"></div>
+
+    <div class="chat-input">
+      <button class="icon mic" id="btnMic" title="按住说话 / 点击开麦">🎙</button>
+      <input id="chatInput" placeholder="说点什么…（回车发送）" maxlength="300" />
+      <button class="primary small" id="btnSend">发送</button>
+    </div>
+    <div class="voice-bar" id="voiceBar">
+      <span class="dot" id="voiceDot"></span><span id="voiceText">未开麦</span>
+      <span class="spacer"></span>
+      <div class="meter"><i id="meterSelf"></i></div>
+    </div>
+  </aside>
+</div>
+
+<!-- ============ 登录弹窗 ============ -->
+<div class="modal" id="loginModal" hidden>
+  <div class="modal-card">
+    <h2>登录 B 站 <span class="muted">（可选）</span></h2>
+    <p class="muted">不登录多数视频能看 720P，有些直接给 1080P。登录后稳定 1080P / 4K，搜索也不容易被风控。</p>
+
+    <div class="way qr-way">
+      <div class="way-h"><b>方式一</b>：扫码登录（最省事，不用碰开发者工具）</div>
+      <div class="qr-wrap">
+        <div class="qr-box" id="qrBox"><div class="muted">正在取二维码…</div></div>
+        <div class="qr-side">
+          <p class="muted">用 <b>手机 B 站 App</b> 扫这个码，然后点确认。</p>
+          <p class="muted" id="qrState">等待扫码…</p>
+          <button class="ghost" id="btnQrRefresh">换一张</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="way">
+      <div class="way-h"><b>方式二</b>：粘贴 SESSDATA</div>
+      <p class="muted">
+        为什么不能用 <code>document.cookie</code>？因为 <b>SESSDATA 是 HttpOnly cookie</b> —— 它只会在每次请求时自动附带，<b>网页里的 JS 读不到</b>，所以控制台里 <code>copy(document.cookie)</code> 拿出来的那一串里没有它。
+      </p>
+      <ol class="steps">
+        <li>在已登录的 bilibili.com 按 <kbd>F12</kbd></li>
+        <li>切到 <b>Application / 应用</b>（有的版本叫"存储"）→ 左边 <b>Cookies</b> → <code>https://www.bilibili.com</code></li>
+        <li>找到 <code>SESSDATA</code> 那一行，<b>双击 Value 单元格</b>，<kbd>Ctrl</kbd>+<kbd>A</kbd> 全选再 <kbd>Ctrl</kbd>+<kbd>C</kbd></li>
+      </ol>
+      <div class="ph-row">
+        <input id="cookieInput" placeholder="粘贴 SESSDATA 的值，或整段 Cookie" />
+        <button class="primary" id="btnCookie">提交</button>
+      </div>
+    </div>
+
+    <div class="way">
+      <div class="way-h"><b>方式三</b>：Network 面板整段复制（拿不到单个值时用）</div>
+      <p class="muted">F12 → <b>Network / 网络</b> → 刷新页面 → 点任意一条 <code>api.bilibili.com</code> 请求 → <b>Headers</b> → Request Headers 里的 <code>Cookie</code> → 复制整行粘进上面的框（这段里一定有 SESSDATA）。</p>
+    </div>
+
+    <div class="login-status" id="loginStatus">检测中…</div>
+
+    <div class="modal-foot">
+      <button class="ghost" id="btnLogout" hidden>退出登录</button>
+      <button class="ghost" id="btnCloseLogin">关闭</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 邀请链接弹窗 ============ -->
+<div class="modal" id="linkModal" hidden>
+  <div class="modal-card">
+    <h2>发给 TA 的链接</h2>
+    <p class="muted">同一个页面在不同网络里有不同的地址。挑一条对方能打开的，点「复制」发过去（房间号已经带上了）。</p>
+    <div id="linkList" class="link-list"></div>
+    <p class="muted" id="linkHint"></p>
+    <div class="modal-foot">
+      <button class="ghost" id="btnCloseLink">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

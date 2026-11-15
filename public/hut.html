@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>我们的小屋</title>
+<style>
+  /* 小屋走浅色粉调，和放映厅的深色影院刻意区分：一边是"看电影"，一边是"过日子" */
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  :root{
+    --ink:#5b4a52; --dim:#9a8794; --line:#f0dfe6;
+    --pink:#ff8fb1; --pink-soft:#ffe3ec; --cream:#fff8f2;
+  }
+  html,body{height:100%; margin:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink); overflow:hidden;
+    background:
+      radial-gradient(60vw 60vw at 12% 8%, #fff0f4 0%, transparent 60%),
+      radial-gradient(50vw 50vw at 88% 18%, #fff6d9 0%, transparent 55%),
+      radial-gradient(70vw 70vw at 70% 92%, #ffe9ef 0%, transparent 60%),
+      linear-gradient(180deg,#fffaf8,#fdeef3 60%,#fbe6ee);
+  }
+  /* 背景上那几团水彩：模仿画里的色块，用模糊 + 低透明度，别抢主体 */
+  .blob{position:fixed; border-radius:50%; filter:blur(38px); opacity:.55; pointer-events:none}
+  .b1{width:34vw;height:34vw; left:-6vw; top:6vh; background:#ffd0dc}
+  .b2{width:26vw;height:26vw; right:-4vw; top:2vh; background:#ffe1a8}
+  .b3{width:30vw;height:30vw; right:8vw; bottom:-8vh; background:#ffd7e6}
+
+  #app{position:relative; height:100dvh; display:flex; flex-direction:column}
+  header{display:flex; align-items:center; gap:12px; padding:14px 18px 6px}
+  header h1{font-size:16px; margin:0; letter-spacing:.5px; font-weight:600}
+  header .room{font-size:12px; color:var(--dim); background:#fff9; border:1px solid var(--line);
+    padding:2px 8px; border-radius:99px}
+  header .grow{flex:1}
+  header .mem{display:flex; gap:6px; overflow:hidden}
+  header .mem span{font-size:11.5px; padding:2px 8px; border-radius:99px; background:#fff9; border:1px solid var(--line)}
+  header a{font-size:12px; color:#b3717f; text-decoration:none; border:1px solid var(--line);
+    background:#fff9; padding:5px 10px; border-radius:99px}
+
+  /* 房间：一个"平面小屋"。地板线 + 家具都是形状，不是图，方便以后换成画 */
+  .room{position:relative; flex:1; margin:8px 18px 0; border-radius:22px; overflow:hidden;
+    background:linear-gradient(180deg,#fffafc 0%, #fff3f7 46%, #ffe9f0 46.2%, #ffe2ec 100%);
+    box-shadow:0 18px 50px #d9a9bb33, inset 0 0 0 1px #ffffff88}
+  .window{position:absolute; left:7%; top:8%; width:23%; height:32%; border-radius:12px;
+    background:linear-gradient(180deg,#dff1ff,#fff4d9); box-shadow:0 0 0 6px #fffdfb, 0 8px 22px #9fc4d633, inset 0 0 0 2px #ffffffaa; opacity:.92}
+  .window::before{content:""; position:absolute; left:50%; top:0; bottom:0; width:3px; margin-left:-1.5px; background:#fffdfbdd}
+  .window::after{content:""; position:absolute; left:0; right:0; top:46%; height:3px; margin-top:-1.5px; background:#fffdfbdd}
+  .sun{position:absolute; left:32%; top:12%; width:16%; height:22%; border-radius:50%;
+    background:radial-gradient(circle,#fff8d9 0%,#fff8d900 70%); filter:blur(6px)}
+  .shelf{position:absolute; right:9%; top:13%; width:17%; height:8px; border-radius:99px;
+    background:#e9c9a8; box-shadow:0 4px 12px #c99b6e33}
+  .shelf i{position:absolute; bottom:8px; width:9px; height:16px; border-radius:3px; background:#f5b9c8}
+  .shelf i:nth-child(1){left:8%} .shelf i:nth-child(2){left:26%; height:20px; background:#bfe3d1}
+  .shelf i:nth-child(3){left:44%; background:#ffdca8} .shelf i:nth-child(4){left:62%; height:14px; background:#cfd4f7}
+  .rug{position:absolute; left:50%; bottom:7%; width:34%; height:11%; transform:translateX(-50%);
+    border-radius:50%; background:#ffd3e2; opacity:.62; filter:blur(1.5px)}
+  .sofa{position:absolute; left:6%; bottom:10%; width:23%; height:13%; border-radius:14px;
+    background:linear-gradient(180deg,#fbe3ea,#f6d0dc); box-shadow:0 10px 24px #d79fb033}
+  .sofa::before{content:""; position:absolute; left:4%; right:4%; top:-26%; height:52%; border-radius:10px;
+    background:#fbeef3; box-shadow:0 6px 14px #d79fb022}
+  .sofa::after{content:""; position:absolute; left:8%; right:8%; top:18%; height:10px; border-radius:99px; background:#fff5f8cc}
+  .plant{position:absolute; right:9%; bottom:10%; width:52px; height:64px}
+  .plant::before{content:""; position:absolute; bottom:0; left:13px; width:26px; height:24px; border-radius:4px 4px 9px 9px; background:#e7c7a6}
+  .plant::after{content:""; position:absolute; bottom:20px; left:0; width:52px; height:44px; border-radius:50% 50% 46% 46%;
+    background:radial-gradient(circle at 38% 38%, #c8e6cf, #96c4a3)}
+
+  /* 桌宠：先用你画的那只猫的头当 sprite。走动靠 transform，呼吸靠 keyframes */
+  #pet{position:absolute; bottom:12%; width:132px; height:132px; margin-left:-66px;
+    left:50%; transition:left 2.4s cubic-bezier(.4,0,.3,1); cursor:pointer; z-index:3}
+  #pet img,#pet svg{width:100%; height:100%; display:block; filter:drop-shadow(0 10px 16px #c58b9c44);
+    animation:breathe 2.6s ease-in-out infinite}
+  #pet.walk img,#pet.walk svg{animation:breathe 2.6s ease-in-out infinite, hop .5s ease-in-out infinite}
+  @keyframes breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.02)}}
+  @keyframes hop{0%,100%{transform:translateY(-2px)}50%{transform:translateY(-12px) rotate(-2deg)}}
+  #pet.squish img,#pet.squish svg{animation:squish .42s ease-out}
+  @keyframes squish{0%{transform:scale(1)}35%{transform:scale(1.18,.82)}100%{transform:scale(1)}}
+
+  /* 气泡与爱心 */
+  #bubble{position:absolute; z-index:4; max-width:200px; font-size:12.5px; line-height:1.5;
+    background:#fff; border:1px solid var(--line); border-radius:14px; padding:8px 11px;
+    box-shadow:0 10px 24px #c58b9c33; opacity:0; transform:translateY(6px); transition:.22s}
+  #bubble.on{opacity:1; transform:translateY(0)}
+  .heart{position:absolute; z-index:4; font-size:16px; pointer-events:none; animation:floatUp 1.5s ease-out forwards}
+  @keyframes floatUp{0%{opacity:0; transform:translateY(0) scale(.6)}25%{opacity:1}100%{opacity:0; transform:translateY(-90px) scale(1.15)}}
+
+  /* 底部操作区 */
+  footer{padding:10px 18px calc(14px + env(safe-area-inset-bottom)); display:flex; gap:14px; align-items:center; flex-wrap:wrap}
+  .bars{display:flex; flex-direction:column; gap:6px; flex:1; min-width:180px}
+  .bar-row{display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--dim)}
+  .bar{flex:1; height:7px; border-radius:99px; background:#fff; overflow:hidden; box-shadow:inset 0 0 0 1px var(--line)}
+  .bar > i{display:block; height:100%; border-radius:99px; transition:width .35s}
+  #hungerBar > i{background:linear-gradient(90deg,#ffd59e,#ffb86b)}
+  #moodBar > i{background:linear-gradient(90deg,#ffb3c8,#ff85a8)}
+  .acts{display:flex; gap:8px}
+  .acts button{border:0; cursor:pointer; font-size:13px; padding:10px 14px; border-radius:99px;
+    background:#fff; color:var(--ink); box-shadow:0 6px 16px #d9a9bb33; font-family:inherit}
+  .acts button:active{transform:translateY(1px)}
+  .acts button.primary{background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff}
+  .hint{font-size:11.5px; color:var(--dim)}
+
+  /* 手机竖屏：头部挤成两行就难看，先保住标题和按钮，次要信息让位 */
+  @media (max-width:560px){
+    header{padding:10px 12px 4px; gap:8px; flex-wrap:nowrap; overflow:hidden}
+    header h1{font-size:15px; white-space:nowrap; flex:none}
+    header .room{display:none}
+    header .mem{gap:4px; flex:1 1 auto; min-width:0; justify-content:flex-end}
+    header .mem span{font-size:11px; padding:2px 7px; max-width:96px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+    header a{font-size:11.5px; padding:5px 9px; flex:none}
+    .room{margin:6px 10px 0; border-radius:18px}
+    .window{width:min(40%,170px); height:auto; aspect-ratio:4/3; left:8%; top:7%}
+    .sun{display:none}
+    .shelf{width:min(34%,150px); right:8%}
+    .sofa{width:34%; height:11%}
+    .plant{right:8%; bottom:9%; width:44px; height:56px}
+    #pet{width:104px; height:104px; margin-left:-52px; bottom:13%}
+    footer{padding:8px 12px calc(12px + env(safe-area-inset-bottom)); gap:10px}
+    .bars{min-width:100%}
+    .acts{width:100%}
+    .acts button{flex:1; padding:11px 10px}
+    .hint{width:100%; text-align:center}
+  }
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+<div id="app">
+  <header>
+    <h1>我们的小屋</h1>
+    <span class="room" id="roomCode">—</span>
+    <div class="grow"></div>
+    <div class="mem" id="members"></div>
+    <a id="backLink" href="/">回放映厅</a>
+  </header>
+
+  <div class="room" id="room">
+    <div class="sun"></div>
+    <div class="window"></div>
+    <div class="shelf"><i></i><i></i><i></i><i></i></div>
+    <div class="sofa"></div>
+    <div class="rug"></div>
+    <div class="plant"></div>
+    <!-- 占位用的猫：纯 SVG 画的，不是任何人的作品。等你自己画好替换它 -->
+    <div id="pet"><svg viewBox="0 0 120 120" aria-label="占位桌宠">
+      <path d="M30 52 L25 16 L54 40 Z" fill="#fffdfb" stroke="#f0d8de" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M90 52 L95 16 L66 40 Z" fill="#fffdfb" stroke="#f0d8de" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M34 45 L32 27 L45 38 Z" fill="#ffd7e2"/>
+      <path d="M86 45 L88 27 L75 38 Z" fill="#ffd7e2"/>
+      <ellipse cx="60" cy="70" rx="38" ry="33" fill="#fffdfb" stroke="#f0d8de" stroke-width="2.5"/>
+      <ellipse cx="45" cy="66" rx="4.6" ry="5.8" fill="#7a5f68"/>
+      <ellipse cx="75" cy="66" rx="4.6" ry="5.8" fill="#7a5f68"/>
+      <path d="M60 77 l-5.5 4.5 h11 Z" fill="#ffb0c6"/>
+      <path d="M60 81.5 v4.5" stroke="#e7bcc9" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M28 72 h12 M28 79 h12 M92 72 h-12 M92 79 h-12" stroke="#efd3dc" stroke-width="2.2" stroke-linecap="round"/>
+    </svg></div>
+    <div id="bubble"></div>
+  </div>
+
+  <footer>
+    <div class="bars">
+      <div class="bar-row"><span>饱食</span><div class="bar" id="hungerBar"><i style="width:70%"></i></div><span id="hungerTxt">70</span></div>
+      <div class="bar-row"><span>心情</span><div class="bar" id="moodBar"><i style="width:60%"></i></div><span id="moodTxt">60</span></div>
+    </div>
+    <div class="acts">
+      <button id="btnFeed">喂一口</button>
+      <button id="btnPat">摸摸头</button>
+      <button class="primary" id="btnPlay">逗它玩</button>
+    </div>
+    <div class="hint" id="hint">等 TA 进来…</div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const el = {
+    roomCode: document.getElementById('roomCode'),
+    members: document.getElementById('members'),
+    pet: document.getElementById('pet'),
+    bubble: document.getElementById('bubble'),
+    hungerBar: document.querySelector('#hungerBar > i'),
+    moodBar: document.querySelector('#moodBar > i'),
+    hungerTxt: document.getElementById('hungerTxt'),
+    moodTxt: document.getElementById('moodTxt'),
+    hint: document.getElementById('hint'),
+    backLink: document.getElementById('backLink'),
+  };
+
+  const q = new URLSearchParams(location.search);
+  const roomCode = (q.get('r') || '公共放映厅').toUpperCase().replace(/[^A-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 10) || '公共放映厅';
+  el.roomCode.textContent = roomCode;
+  el.backLink.href = '/?r=' + encodeURIComponent(roomCode);
+
+  const myName = sessionStorage.getItem('lx_name') || ('观众' + Math.random().toString(36).slice(2, 4).toUpperCase());
+  sessionStorage.setItem('lx_name', myName);
+
+  const S = { me: null, pet: { hunger: 70, mood: 60, x: 50 }, walkTimer: 0 };
+
+  /* ---------------- WebSocket（和放映厅同一个房间、同一条连接协议） ---------------- */
+  let ws = null;
+  const wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+
+  function connect() {
+    ws = new WebSocket(wsUrl);
+    ws.onopen = () => send({ t: 'hello', room: roomCode, name: myName });
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t === 'welcome') {
+        S.me = m.you;
+        if (m.room.pet) applyPet(m.room.pet);
+        renderMembers(m.room.members);
+      }
+      if (m.t === 'members') renderMembers(m.members);
+      if (m.t === 'pet') {
+        applyPet(m.pet);
+        const mine = S.me && m.act && m.by && m.by === myName;
+        if (m.act === 'pat') { popHearts(5); showBubble(mine ? '它被摸得舒服地眯起眼' : `${m.by} 摸了摸猫`); }
+        if (m.act === 'feed') { popHearts(3, '🍚'); showBubble(mine ? '吃得很香' : `${m.by} 喂了一口`); }
+        if (m.act === 'walk') { el.pet.style.left = m.pet.x + '%'; }
+      }
+    };
+    ws.onclose = () => setTimeout(connect, 1500);
+  }
+  function send(o) { if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(o)); } catch {} } }
+
+  function renderMembers(list) {
+    el.members.innerHTML = (list || []).map((m) =>
+      `<span style="color:${m.color}">${escapeHtml(m.name)}</span>`).join('');
+    const n = (list || []).length;
+    el.hint.textContent = n > 1 ? `屋里 ${n} 个人，猫有人陪了` : '等 TA 进来…';
+  }
+  function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  /* ---------------- 桌宠 ---------------- */
+  function applyPet(p) {
+    if (!p) return;
+    const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
+    S.pet.hunger = clamp(p.hunger); S.pet.mood = clamp(p.mood);
+    if (typeof p.x === 'number') S.pet.x = p.x;
+    el.hungerBar.style.width = S.pet.hunger + '%'; el.hungerTxt.textContent = S.pet.hunger;
+    el.moodBar.style.width = S.pet.mood + '%'; el.moodTxt.textContent = S.pet.mood;
+    el.pet.style.left = S.pet.x + '%';
+  }
+
+  function act(a) {
+    send({ t: 'pet', act: a, x: S.pet.x });
+    el.pet.classList.remove('squish');
+    void el.pet.offsetWidth;
+    el.pet.classList.add('squish');
+  }
+
+  function showBubble(text) {
+    el.bubble.textContent = text;
+    const r = el.pet.getBoundingClientRect(), host = document.getElementById('room').getBoundingClientRect();
+    el.bubble.style.left = Math.max(8, Math.min(host.width - 180, r.left - host.left - 20)) + 'px';
+    el.bubble.style.top = Math.max(8, r.top - host.top - 42) + 'px';
+    el.bubble.classList.add('on');
+    clearTimeout(showBubble._t);
+    showBubble._t = setTimeout(() => el.bubble.classList.remove('on'), 2200);
+  }
+
+  function popHearts(n, ch = '❤') {
+    const host = document.getElementById('room');
+    const r = el.pet.getBoundingClientRect(), h = host.getBoundingClientRect();
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement('span');
+      s.className = 'heart'; s.textContent = ch;
+      s.style.left = (r.left - h.left + 40 + Math.random() * 50) + 'px';
+      s.style.top = (r.top - h.top + 30) + 'px';
+      s.style.animationDelay = (i * 90) + 'ms';
+      host.appendChild(s);
+      setTimeout(() => s.remove(), 1700 + i * 90);
+    }
+  }
+
+  /* 自己溜达：位置本地随机，但把 x 报给服务器，另一端也能看到它挪窝 */
+  function wander() {
+    clearTimeout(S.walkTimer);
+    S.walkTimer = setTimeout(() => {
+      const x = 12 + Math.round(Math.random() * 76);
+      S.pet.x = x;
+      el.pet.classList.add('walk');
+      el.pet.style.left = x + '%';
+      send({ t: 'pet', act: 'walk', x });
+      setTimeout(() => el.pet.classList.remove('walk'), 2400);
+      wander();
+    }, 4000 + Math.random() * 5000);
+  }
+
+  el.pet.addEventListener('click', () => act('pat'));
+  document.getElementById('btnFeed').onclick = () => act('feed');
+  document.getElementById('btnPat').onclick = () => act('pat');
+  document.getElementById('btnPlay').onclick = () => { act('pat'); popHearts(8, '✨'); };
+
+  /* 衰减：饱食和心情随时间掉，得两个人轮流来照顾 */
+  setInterval(() => {
+    S.pet.hunger = Math.max(0, S.pet.hunger - 1);
+    S.pet.mood = Math.max(0, S.pet.mood - 0.6);
+    applyPet(S.pet);
+  }, 60000);
+
+  connect();
+  wander();
+})();
+</script>
+</body>
+</html>

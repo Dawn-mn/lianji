@@ -1,0 +1,25 @@
+{
+  "name": "lianji",
+  "version": "1.0.0",
+  "description": "一起看 · 线上放映厅：两个人同步看 B 站视频，可连麦、可打字、都能拖进度",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "watch-party",
+    "bilibili",
+    "webrtc",
+    "websocket"
+  ],
+  "license": "ISC",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "ws": "^8.22.1"
+  }
+}

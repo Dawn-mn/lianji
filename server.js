@@ -1,0 +1,546 @@
+'use strict';
+/**
+ * 一起看 · 线上影院
+ * - 静态页面
+ * - /api/resolve  解析 B 站视频，登记取流地址
+ * - /api/search   搜 B 站视频（要 buvid3，库内部自动补）
+ * - /api/login    登录态：GET 查状态 / POST 收 Cookie / DELETE 退出
+ * - /img?u=       封面图反代（B 站图片也有防盗链）
+ * - /stream/:id   字节范围反代（补 Referer，B 站防盗链必须）
+ * - /ws           房间状态同步 / 弹幕聊天 / WebRTC 信令
+ */
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+const qrcode = require('qrcode-generator');
+const bili = require('./lib/bili');
+
+const PORT = Number(process.env.PORT || 8080);
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC = path.join(__dirname, 'public');
+
+/* ============================ 取流地址登记 ============================ */
+const STREAM_TTL = 100 * 60 * 1000;
+const streams = new Map(); // id -> { urls:[], kind, at }
+
+function registerStream(urls, kind) {
+  const id = crypto.randomBytes(9).toString('hex');
+  streams.set(id, { urls: urls.filter(Boolean), kind, at: Date.now() });
+  return id;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of streams) if (now - v.at > STREAM_TTL) streams.delete(k);
+}, 60 * 1000).unref();
+
+/* ============================ 静态文件 ============================ */
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+};
+
+function sendJSON(res, code, obj) {
+  const s = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(s);
+}
+
+function serveStatic(req, res) {
+  let rel = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (rel === '/' || rel === '') rel = '/index.html';
+  const file = path.normalize(path.join(PUBLIC, rel));
+  if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) {
+      // 浏览器地址栏直接打开的错误路径，给一个能看懂原因的 404 页；静态资源还是返回纯文本
+      const wantsHtml = /text\/html/.test(req.headers.accept || '') && !path.extname(rel);
+      if (!wantsHtml) { res.writeHead(404); return res.end('404'); }
+      return sendNotFoundPage(req, res);
+    }
+    const ext = path.extname(file).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': st.size,
+      'Cache-Control': ['.html', '.js', '.css'].includes(ext) ? 'no-cache' : 'public, max-age=3600',
+    });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+/* 邀请链接的候选地址：本机 / 各块网卡。给前端那个"复制链接"弹窗用 */
+function candidateLinks() {
+  const out = [{ label: '本机（只有你能开）', url: `http://127.0.0.1:${PORT}/` }];
+  for (const [name, addr] of Object.entries(os_ips())) {
+    const virtual = /radmin|tailscale|zerotier|wireguard|wintun|tap|vpn|hamachi/i.test(name);
+    out.push({
+      label: virtual
+        ? `${name}（虚拟局域网：对方也装了同类工具才能开）`
+        : `${name}（局域网：同一 WiFi 或同一网段的人能开）`,
+      url: `http://${addr}:${PORT}/`,
+    });
+  }
+  return out;
+}
+
+/* 打错地址时的 404 页面：把最常见的原因和正确地址直接摆出来 */
+function sendNotFoundPage(req, res) {
+  const links = candidateLinks()
+    .map((l) => `<li><a href="${escapeHtml(l.url)}">${escapeHtml(l.url)}</a><span>${escapeHtml(l.label)}</span></li>`)
+    .join('');
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>404 · 这个地址没有东西</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0e14;color:#e6e9ef;font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.box{max-width:640px;padding:32px 34px;background:#11151d;border:1px solid #232a36;border-radius:16px}
+h1{margin:0 0 6px;font-size:20px}code{background:#0b0e14;padding:1px 6px;border-radius:5px;color:#ffd166}
+ul{list-style:none;padding:0;margin:12px 0 0}li{padding:9px 0;border-top:1px solid #1c2330;display:flex;flex-direction:column;gap:2px}
+a{color:#7dd3fc;text-decoration:none;word-break:break-all}a:hover{text-decoration:underline}
+span{color:#8b95a7;font-size:13px}.muted{color:#8b95a7;font-size:13px}</style></head><body><div class="box">
+<h1>这个地址上什么都没有（404）</h1>
+<p class="muted">你连到的是这台机器上的放映厅服务，但不是它能认出的页面。最常见的两种原因：</p>
+<ul>
+<li><b>用了 <code>127.0.0.1</code> 开头的链接</b><span>这个地址永远指"你自己的电脑"，所以对方打开等于在访问他自己机器上的 8080，通常什么都没有。</span></li>
+<li><b>地址里的路径被聊天软件改坏了</b><span>链接应该长这样：<code>http://某IP:${PORT}/?r=房间号</code>，中间不要多出空格、换行或感叹号。</span></li>
+</ul>
+<p class="muted">这台机器现在能用的地址（发给对方时挑一条，把房间号接在后面）：</p>
+<ul>${links}</ul>
+<p class="muted">还是打不开的话，让对方在他自己的浏览器里打开 <code>http://对方IP:${PORT}/api/health</code>，能返回 <code>{"ok":true}</code> 就说明网络通了，问题只在链接本身。</p>
+</div></body></html>`;
+  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(html);
+}
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ============================ 媒体反代 ============================ */
+function proxyStream(req, res, id) {
+  const rec = streams.get(id);
+  if (!rec) return sendJSON(res, 404, { error: '取流地址已过期，请重新载入视频' });
+
+  const range = req.headers.range;
+  let attempt = 0;
+  let finished = false;
+
+  const cleanup = [];
+  const abortAll = () => { for (const f of cleanup) { try { f(); } catch {} } };
+  res.on('close', abortAll);
+  res.on('error', abortAll);
+
+  const next = () => {
+    if (finished) return;
+    if (attempt >= rec.urls.length) {
+      finished = true;
+      if (!res.headersSent) sendJSON(res, 502, { error: '上游取流失败（B 站可能限制了这条地址）' });
+      else res.end();
+      return;
+    }
+    const target = rec.urls[attempt++];
+    let up;
+    try {
+      const u = new URL(target);
+      const mod = u.protocol === 'http:' ? http : https;
+      up = mod.request(
+        {
+          protocol: u.protocol, hostname: u.hostname, port: u.port || undefined,
+          path: u.pathname + u.search,
+          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+          headers: {
+            'User-Agent': bili.UA,
+            Referer: 'https://www.bilibili.com/',
+            Origin: 'https://www.bilibili.com',
+            Accept: '*/*',
+            ...(range ? { Range: range } : {}),
+          },
+        },
+        (upRes) => {
+          if (upRes.statusCode >= 400) { upRes.resume(); return next(); }
+          if (res.headersSent) { upRes.resume(); return; }
+          const h = {
+            'Content-Type': upRes.headers['content-type'] || 'application/octet-stream',
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': 'public, max-age=600',
+            'Access-Control-Allow-Origin': '*',
+          };
+          if (upRes.headers['content-length']) h['Content-Length'] = upRes.headers['content-length'];
+          if (upRes.headers['content-range']) h['Content-Range'] = upRes.headers['content-range'];
+          res.writeHead(upRes.statusCode, h);
+          upRes.pipe(res);
+          upRes.on('end', () => { finished = true; });
+          upRes.on('error', () => {});
+        }
+      );
+      up.setTimeout(25000, () => up.destroy(new Error('upstream timeout')));
+      up.on('error', () => { try { up.destroy(); } catch {} next(); });
+      cleanup.push(() => up.destroy());
+      up.end();
+    } catch (e) { next(); }
+  };
+  next();
+}
+
+/* ============================ 房间 ============================ */
+const rooms = new Map(); // code -> room
+const COLORS = ['#ff6b9d', '#4dabf7', '#ffd43b', '#69db7c', '#b197fc', '#ffa94d'];
+
+function newRoom(code) {
+  return {
+    code,
+    state: { playing: false, pos: 0, at: Date.now(), by: null },
+    members: new Map(), // clientId -> { id, name, color, ws, mic }
+    chat: [],
+    video: null,
+    pet: null,   // 小屋桌宠：{hunger, mood, x, at, lastAct, lastBy}
+    seq: 0,
+  };
+}
+
+function getRoom(code) {
+  let r = rooms.get(code);
+  if (!r) { r = newRoom(code); rooms.set(code, r); }
+  return r;
+}
+
+function roomSnapshot(room) {
+  return {
+    code: room.code,
+    state: room.state,
+    video: room.video,
+    members: [...room.members.values()].map((m) => ({ id: m.id, name: m.name, color: m.color, mic: !!m.mic })),
+    chat: room.chat.slice(-60),
+    pet: room.pet || null,
+    serverNow: Date.now(),
+  };
+}
+
+function broadcast(room, msg, exceptId) {
+  const s = JSON.stringify(msg);
+  for (const m of room.members.values()) {
+    if (exceptId && m.id === exceptId) continue;
+    if (m.ws.readyState === 1) { try { m.ws.send(s); } catch {} }
+  }
+}
+
+/* ============================ 封面图反代 ============================ */
+// B 站图片也有防盗链，且 http 页面里混 https 会告警；统一从这里出，顺便缓存
+const imgCache = new Map(); // url -> { type, buf, at }
+const IMG_TTL = 6 * 60 * 60 * 1000;
+
+function handleImage(req, res, query) {
+  const raw = query.get('u') || '';
+  let u;
+  try { u = new URL(raw); } catch { return sendJSON(res, 400, { error: '图片地址不对' }); }
+  if (!/^https?:$/.test(u.protocol) || !/(^|\.)(hdslb\.com|biliimg\.com|bilibili\.com)$/.test(u.hostname)) {
+    return sendJSON(res, 400, { error: '只允许 B 站的图片域名' });
+  }
+  const hit = imgCache.get(raw);
+  if (hit && Date.now() - hit.at < IMG_TTL) {
+    res.writeHead(200, { 'Content-Type': hit.type, 'Content-Length': hit.buf.length, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(hit.buf);
+  }
+  bili.request(raw, { timeout: 12000 })
+    .then((r) => {
+      if (r.status !== 200) { res.writeHead(404); return res.end('cover not found'); }
+      const type = r.headers['content-type'] || 'image/jpeg';
+      if (imgCache.size > 300) imgCache.clear();
+      imgCache.set(raw, { type, buf: r.body, at: Date.now() });
+      res.writeHead(200, { 'Content-Type': type, 'Content-Length': r.body.length, 'Cache-Control': 'public, max-age=86400' });
+      res.end(r.body);
+    })
+    .catch(() => { res.writeHead(502); res.end('cover failed'); });
+}
+
+/* ============================ 搜索 / 登录 ============================ */
+async function handleSearch(req, res, query) {
+  try {
+    const q = (query.get('q') || '').trim();
+    const page = Number(query.get('page') || 1) || 1;
+    const r = await bili.searchVideos(q, page);
+    // 封面走本地反代，避免防盗链和跨域
+    r.items = r.items.map((x) => ({ ...x, cover: x.cover ? '/img?u=' + encodeURIComponent(x.cover) : '' }));
+    sendJSON(res, 200, r);
+  } catch (e) {
+    const isInput = /请输入|风控/.test(e.message || '');
+    sendJSON(res, isInput ? 400 : 502, { error: e.message || '搜索失败' });
+  }
+}
+
+async function handleQrNew(req, res) {
+  try {
+    const { key, url } = await bili.qrNew();
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    // 生成 SVG 给前端直接塞进 DOM（不依赖任何外部图床）
+    const svg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    sendJSON(res, 200, { key, svg, expires: 180 });
+  } catch (e) {
+    sendJSON(res, 502, { error: e.message || '取二维码失败' });
+  }
+}
+
+async function handleQrPoll(req, res, query) {
+  const key = query.get('key') || '';
+  try {
+    const r = await bili.qrPoll(key);
+    if (r.status !== 'ok') return sendJSON(res, 200, { status: r.status, note: r.note || '' });
+    // 扫到了：Cookie 由服务器直接落盘，浏览器一个字都不用粘
+    const info = await bili.setCookie(r.cookie);
+    console.log(`[login] 扫码登录成功：${info.name}（Lv${info.level}）`);
+    sendJSON(res, 200, { status: 'ok', user: info });
+  } catch (e) {
+    const bad = /二维码无效|刷新/.test(e.message || '');
+    sendJSON(res, bad ? 400 : 502, { error: e.message || '查询失败' });
+  }
+}
+
+async function handleLogin(req, res) {
+  if (req.method === 'GET') {
+    return sendJSON(res, 200, await bili.whoami());
+  }
+  if (req.method === 'DELETE') {
+    bili.clearCookie();
+    return sendJSON(res, 200, { ok: true, loggedIn: false });
+  }
+  // POST：body 就是 Cookie 文本（不限 JSON，方便在 B 站控制台一行 fetch 过来）
+  let body = '';
+  req.on('data', (c) => {
+    body += c;
+    if (body.length > 20 * 1024) req.destroy();
+  });
+  req.on('end', async () => {
+    try {
+      let raw = body.trim();
+      if (raw.startsWith('{')) {
+        try { raw = JSON.parse(raw).cookie || JSON.parse(raw).sessdata || raw; } catch { /* 原样用 */ }
+      }
+      const info = await bili.setCookie(raw);
+      console.log(`[login] 已登录：${info.name}（Lv${info.level}${info.vip ? ' · ' + info.vip : ''}）`);
+      sendJSON(res, 200, info);
+    } catch (e) {
+      console.error('[login]', e.message);
+      sendJSON(res, 400, { error: e.message || '登录失败' });
+    }
+  });
+}
+
+/* ============================ 业务接口 ============================ */
+async function handleResolve(req, res, query) {
+  try {
+    const input = (query.get('q') || '').trim();
+    if (!input) return sendJSON(res, 400, { error: '缺少视频链接或 BV 号' });
+    let parsed = bili.parseInput(input);
+    let info;
+    if (/b23\.tv|bili2233\.cn/.test(input)) {
+      const real = await bili.resolveShort(input.startsWith('http') ? input : 'https://' + input);
+      parsed = bili.parseInput(real);
+    }
+    if (parsed.ep) info = await bili.getBangumi(parsed.ep);
+    else info = await bili.getView(parsed);
+
+    const qn = Number(query.get('qn') || 0) || 0;
+    const stream = await bili.getStream(info, qn);
+
+    const out = {
+      bvid: info.bvid,
+      title: info.title,
+      cover: info.cover,
+      owner: info.owner,
+      duration: info.duration,
+      page: info.page,
+      pages: info.pages.map((p) => ({ page: p.page, part: p.part, duration: p.duration })),
+      qn: stream.qn,
+      qualities: stream.qualities,
+      loggedIn: bili.hasLogin(),
+      mode: stream.mode,
+      src: '/stream/' + registerStream(stream.urls, 'video'),
+    };
+    if (stream.mode === 'dash') {
+      out.videoSrc = out.src;
+      out.audioSrc = '/stream/' + registerStream(stream.audio ? stream.audio.urls : [], 'audio');
+      out.codecs = stream.video.codecs;
+    }
+    sendJSON(res, 200, out);
+  } catch (e) {
+    console.error('[resolve]', e.message);
+    // 用户输入问题（链接不对、视频不存在）用 400，上游问题用 502
+    const isInput = /找不到|不支持|不是|无法识别|请输入|没有可播/.test(e.message || '');
+    sendJSON(res, isInput ? 400 : 502, { error: e.message || '解析失败' });
+  }
+}
+
+const visits = []; // 最近来访记录（只看页面/接口，不含 /stream/ 的字节流）
+
+const server = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+  const remote = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const isPage = !u.pathname.startsWith('/stream/') && !u.pathname.startsWith('/img');
+  if (isPage) {
+    const rec = { at: Date.now(), ip: remote, method: req.method, path: u.pathname + u.search, host: req.headers.host || '' };
+    visits.push(rec);
+    if (visits.length > 50) visits.shift();
+    console.log(`[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${remote} ${req.method} ${u.pathname}${u.search ? '?' + u.search.slice(1, 40) : ''}`);
+  }
+  if (u.pathname === '/api/resolve') return void handleResolve(req, res, u.searchParams);
+  if (u.pathname === '/api/search') return void handleSearch(req, res, u.searchParams);
+  if (u.pathname === '/api/login') return void handleLogin(req, res);
+  if (u.pathname === '/api/qr') return void handleQrNew(req, res);
+  if (u.pathname === '/api/qr/poll') return void handleQrPoll(req, res, u.searchParams);
+  if (u.pathname === '/img') return void handleImage(req, res, u.searchParams);
+  if (u.pathname === '/api/links') {
+    return sendJSON(res, 200, { port: PORT, links: candidateLinks(), local: /^(127\.|::1$|localhost)/.test(remote) });
+  }
+  if (u.pathname === '/api/visits') return sendJSON(res, 200, { visits: visits.slice(-20).reverse() });
+  if (u.pathname === '/api/health') return sendJSON(res, 200, { ok: true, rooms: rooms.size, time: Date.now() });
+  if (u.pathname.startsWith('/stream/')) return proxyStream(req, res, u.pathname.slice(8));
+  return serveStatic(req, res);
+});
+
+/* ============================ WebSocket ============================ */
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+/* 心跳清扫：bfcache 里的页面、断网的手机不会发 close，靠 lastSeen 兜底踢掉，不然成员列表会堆僵尸 */
+setInterval(() => {
+  const t = Date.now();
+  for (const room of rooms.values()) {
+    for (const m of room.members.values()) {
+      if (t - (m.lastSeen || 0) > 45000) {
+        try { m.ws.terminate(); } catch { /* ignore */ }
+      }
+    }
+  }
+}, 20000).unref();
+
+wss.on('connection', (ws) => {
+  const client = { id: crypto.randomBytes(4).toString('hex'), name: '观众', color: '#888', ws, mic: false, lastSeen: Date.now() };
+  let room = null;
+
+  const send = (msg) => { if (ws.readyState === 1) { try { ws.send(JSON.stringify(msg)); } catch {} } };
+
+  ws.on('message', (buf) => {
+    client.lastSeen = Date.now();
+    let msg;
+    try { msg = JSON.parse(buf.toString()); } catch { return; }
+    const t = msg.t;
+
+    if (t === 'hello') {
+      const code = String(msg.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || '公共放映厅';
+      room = getRoom(code);
+      client.name = String(msg.name || '').trim().slice(0, 12) || '观众' + client.id.slice(0, 2);
+      client.color = COLORS[room.members.size % COLORS.length];
+      room.members.set(client.id, client);
+      send({ t: 'welcome', you: { id: client.id, name: client.name, color: client.color }, room: roomSnapshot(room) });
+      broadcast(room, { t: 'members', members: roomSnapshot(room).members }, client.id);
+      broadcast(room, { t: 'system', text: `${client.name} 走进了放映厅`, color: client.color });
+      return;
+    }
+
+    if (!room) return;
+    if (t === 'nick') {
+      client.name = String(msg.name || '').trim().slice(0, 12) || client.name;
+      broadcast(room, { t: 'members', members: roomSnapshot(room).members });
+      return;
+    }
+    if (t === 'mic') {
+      client.mic = !!msg.on;
+      broadcast(room, { t: 'members', members: roomSnapshot(room).members });
+      return;
+    }
+
+    if (t === 'load') {
+      // 只广播给其他人：由发起者自己已经拿到解析结果
+      room.video = msg.video;
+      room.state = { playing: false, pos: 0, at: Date.now(), by: client.id };
+      broadcast(room, { t: 'video', video: msg.video, state: room.state, by: client.id });
+      return;
+    }
+
+    if (t === 'play' || t === 'pause' || t === 'seek') {
+      room.state = {
+        playing: t !== 'pause',
+        pos: Number(msg.pos) || 0,
+        at: Date.now(),
+        by: client.id,
+      };
+      broadcast(room, { t: 'sync', state: room.state, action: t, by: client.id, name: client.name });
+      return;
+    }
+
+    if (t === 'chat') {
+      const text = String(msg.text || '').slice(0, 300).trim();
+      if (!text) return;
+      const m = { id: ++room.seq, from: client.id, name: client.name, color: client.color, text, at: Date.now() };
+      room.chat.push(m);
+      if (room.chat.length > 200) room.chat.shift();
+      broadcast(room, { t: 'chat', msg: m });
+      return;
+    }
+
+    if (t === 'pet') {
+      // 小屋桌宠：状态存在房间里，动作广播出去——后来的人也能看到同一只猫、同一个心情
+      const act = String(msg.act || '').slice(0, 12);
+      if (!act) return;
+      const p = room.pet || (room.pet = { hunger: 70, mood: 60, x: 50, at: Date.now(), lastAct: '', lastBy: '' });
+      if (typeof msg.x === 'number') p.x = Math.max(4, Math.min(96, Math.round(msg.x)));
+      if (act === 'feed') p.hunger = Math.min(100, p.hunger + 22);
+      if (act === 'pat') p.mood = Math.min(100, p.mood + 14);
+      p.lastAct = act;
+      p.lastBy = client.name;
+      p.at = Date.now();
+      broadcast(room, { t: 'pet', pet: p, act, by: client.name });
+      return;
+    }
+
+    if (t === 'buffering') {      broadcast(room, { t: 'peer-buffering', on: !!msg.on, from: client.id, name: client.name }, client.id);
+      return;
+    }
+
+    if (t === 'ping') { send({ t: 'pong', t0: msg.t0, serverNow: Date.now() }); return; }
+
+    if (t === 'rtc') {
+      const peer = room.members.get(msg.to);
+      if (peer && peer.ws.readyState === 1) peer.ws.send(JSON.stringify({ t: 'rtc', from: client.id, data: msg.data }));
+      return;
+    }
+  });
+
+  ws.on('close', () => {
+    if (!room) return;
+    room.members.delete(client.id);
+    broadcast(room, { t: 'members', members: roomSnapshot(room).members });
+    broadcast(room, { t: 'system', text: `${client.name} 离开了放映厅` });
+    broadcast(room, { t: 'peer-left', id: client.id });
+    if (room.members.size === 0) setTimeout(() => {
+      const r = rooms.get(room.code);
+      if (r && r.members.size === 0) rooms.delete(room.code);
+    }, 10 * 60 * 1000).unref();
+  });
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`\n  🎬  一起看放映厅已启动`);
+  console.log(`     本机： http://127.0.0.1:${PORT}`);
+  for (const [name, addr] of Object.entries(os_ips())) console.log(`     ${name}： http://${addr}:${PORT}`);
+  console.log(`     登录态： ${bili.hasLogin() ? '有 SESSDATA，可看 1080P / 4K' : '未登录（多数视频 720P，部分 1080P）'}\n`);
+});
+
+function os_ips() {
+  const nets = require('os').networkInterfaces();
+  const out = {};
+  let i = 0;
+  for (const [name, list] of Object.entries(nets)) {
+    for (const n of list || []) {
+      if (n.family === 'IPv4' && !n.internal) out[name + (i ? i : '')] = n.address, i++;
+    }
+  }
+  return out;
+}
