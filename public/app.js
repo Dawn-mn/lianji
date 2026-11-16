@@ -23,6 +23,7 @@ const el = {
   qrBox: $('#qrBox'), qrState: $('#qrState'), btnQrRefresh: $('#btnQrRefresh'),
   linkModal: $('#linkModal'), linkList: $('#linkList'), linkHint: $('#linkHint'), btnCloseLink: $('#btnCloseLink'),
   btnHut: $('#btnHut'),
+  embedTools: $('#embedTools'), btnPower: $('#btnPower'), btnChatToggle: $('#btnChatToggle'),
 };
 
 const S = {
@@ -64,6 +65,23 @@ el.roomCode.textContent = roomCode;
 // 小屋跟放映厅共享同一个房间号，这样两个人换到小屋还是同一对
 if (el.btnHut) el.btnHut.href = '/?r=' + encodeURIComponent(roomCode);
 
+/* ================= 内嵌模式（小屋里的电视） ================= */
+// 小屋用 iframe 把这一页塞进电视框里：embed=1 时藏起自己的顶栏/底栏，
+// 侧栏改成右侧抽屉，并和外层页面用 postMessage 通信（外层负责放大/缩小/关电视）。
+const IS_EMBED = url.searchParams.get('embed') === '1';
+if (IS_EMBED) document.body.classList.add('embed');
+function notifyTv() {
+  if (!IS_EMBED || window.parent === window) return;
+  try {
+    window.parent.postMessage({
+      __lx: 'tv',
+      video: !!S.video,
+      title: (S.video && (S.video.title || S.video.bvid)) || '',
+      playing: !!(el.vid && !el.vid.paused),
+    }, '*');
+  } catch {}
+}
+
 /* ================= 昵称 ================= */
 let myName = sessionStorage.getItem('lx_name') || '';
 if (!myName) {
@@ -100,7 +118,7 @@ function connect() {
 
   ws.onopen = () => {
     S.wsReady = true;
-    send({ t: 'hello', room: roomCode, name: myName });
+    send({ t: 'hello', room: roomCode, name: myName, side: IS_EMBED });
     startPing();
   };
   ws.onmessage = (ev) => {
@@ -131,6 +149,8 @@ function startPing() {
 }
 
 function handleMessage(m) {
+  // 先给扩展（小屋的桌宠等）一次机会，它只处理自己关心的类型
+  for (let i = 0; i < extFns.length; i++) { try { extFns[i](m); } catch { /* 扩展炸了不能影响放映厅 */ } }
   if (window.__lxLog) {
     window.__lxLog.push({ at: Date.now(), t: m.t, action: m.action, playing: m.state && m.state.playing, pos: m.state && m.state.pos });
     if (window.__lxLog.length > 200) window.__lxLog.shift();
@@ -161,6 +181,12 @@ function handleMessage(m) {
       break;
     case 'video': {
       if (m.by === (S.me && S.me.id)) return; // 自己发的，本地已经载入
+      if (!m.video) {
+        // 对方按了电视上的 ⏻：一起关掉
+        closeVideo();
+        toast(`${m.name || '对方'} 关掉了电视`, 1400);
+        break;
+      }
       loadVideo(m.video, { fromPeer: true });
       break;
     }
@@ -438,6 +464,29 @@ function setSource(video) {
   v.currentTime = t;
 }
 
+/* 关电视（⏻）：把所有播放状态清干净，回到"没放东西"的样子 */
+function closeVideo() {
+  S.video = null;
+  S.gotVideo = false;
+  S.ready = false;
+  S.state = { playing: false, pos: 0, at: now(), by: null };
+  try {
+    el.vid.pause();
+    el.vid.removeAttribute('src');
+    el.vid.load();
+    if (el.aud) { el.aud.pause(); el.aud.removeAttribute('src'); el.aud.load(); }
+  } catch { /* 有些浏览器 load() 会抛，不影响 */ }
+  el.placeholder.hidden = false;
+  el.stage.classList.add('idle');
+  el.nowTitle.textContent = '电视关着';
+  el.pages.innerHTML = '';
+  el.qn.innerHTML = '<option value="0">自动</option>';
+  el.bigPlay.hidden = true;
+  el.btnPlay.textContent = '▶';
+  updateSyncPill();
+  notifyTv();
+}
+
 function loadVideo(video, opt = {}) {
   if (!video) return;
   S.video = video;
@@ -474,6 +523,7 @@ function loadVideo(video, opt = {}) {
     if (el.vid.readyState >= 1) kick();
     else el.vid.addEventListener('loadedmetadata', kick, { once: true });
   }
+  notifyTv();
 }
 
 /* ================= 播放控制 ================= */
@@ -717,6 +767,43 @@ el.btnMute.onclick = () => {
   if (S.dash) el.aud.muted = !muted; else el.vid.muted = !muted;
 };
 el.btnFs.onclick = () => toggleFull();
+
+/* ---------- 内嵌模式：关电视 / 聊天抽屉 ---------- */
+function setChatDrawer(open) {
+  document.body.classList.toggle('side-open', !!open);
+  if (el.btnChatToggle) el.btnChatToggle.textContent = open ? '✕' : '💬';
+}
+if (el.btnPower) {
+  el.btnPower.onclick = () => {
+    // ⏻ 是"关电视"：房间级事件，两个人那边一起黑屏
+    send({ t: 'close' });
+    closeVideo();
+  };
+}
+if (el.btnChatToggle) el.btnChatToggle.onclick = () => setChatDrawer(!document.body.classList.contains('side-open'));
+if (IS_EMBED) {
+  // 外层（小屋）说"放大/缩小"时，只切抽屉；放大本身由外层改 iframe 的尺寸来做
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.__lx !== 'screen') return;
+    setChatDrawer(!!d.open);
+  });
+  // 缩回电视框时只留画面，别把控制条挤成一团（mini 由外层在缩放时切换）
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.__lx !== 'mini') return;
+    document.body.classList.toggle('mini', !!d.on);
+  });
+  // Esc：先收聊天抽屉，再让外层把我缩回电视框
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (document.body.classList.contains('side-open')) { setChatDrawer(false); return; }
+    if (window.parent !== window) { try { window.parent.postMessage({ __lx: 'escape' }, '*'); } catch {} }
+  });
+  el.vid.addEventListener('play', notifyTv);
+  el.vid.addEventListener('pause', notifyTv);
+  el.vid.addEventListener('loadedmetadata', notifyTv);
+}
 function toggleFull() {
   if (!document.fullscreenElement) el.stage.requestFullscreen?.();
   else document.exitFullscreen?.();
@@ -1090,6 +1177,18 @@ el.btnMic.onclick = async () => {
 /* ================= 启动 ================= */
 window.__lx = S;
 window.__lxLog = [];
+
+/* 扩展点：小屋和放映厅现在是同一个页面，共用这一条 WS。
+   分开开两条连接的话，成员列表里会出现"两个人"，桌面宠物也会各连各的。 */
+const extFns = [];
+window.__lxExt = {
+  on(fn) { if (typeof fn === 'function') extFns.push(fn); },
+  send(obj) { send(obj); },
+  get me() { return S.me; },
+  get video() { return S.video; },
+  closeVideo() { closeVideo(); },
+};
+
 connect();
 renderMembers();
 updateSyncPill();

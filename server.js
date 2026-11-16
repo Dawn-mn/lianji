@@ -218,7 +218,8 @@ function roomSnapshot(room) {
     code: room.code,
     state: room.state,
     video: room.video,
-    members: [...room.members.values()].map((m) => ({ id: m.id, name: m.name, color: m.color, mic: !!m.mic })),
+    // side 连接是小屋里的内嵌放映厅（iframe），同一个人开了两条 WS，不能算两个人
+    members: [...room.members.values()].filter((m) => !m.side).map((m) => ({ id: m.id, name: m.name, color: m.color, mic: !!m.mic })),
     chat: room.chat.slice(-60),
     pet: room.pet || null,
     serverNow: Date.now(),
@@ -464,9 +465,12 @@ wss.on('connection', (ws) => {
       const code = String(msg.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || '公共放映厅';
       room = getRoom(code);
       client.name = String(msg.name || '').trim().slice(0, 12) || '观众' + client.id.slice(0, 2);
-      client.color = COLORS[room.members.size % COLORS.length];
+      client.side = !!msg.side;   // 小屋里的内嵌放映厅：进房间、收广播，但不进名册、不刷系统消息
+      const visible = [...room.members.values()].filter((m) => !m.side).length;
+      client.color = COLORS[visible % COLORS.length];
       room.members.set(client.id, client);
       send({ t: 'welcome', you: { id: client.id, name: client.name, color: client.color }, room: roomSnapshot(room) });
+      if (client.side) return;
       broadcast(room, { t: 'members', members: roomSnapshot(room).members }, client.id);
       broadcast(room, { t: 'system', text: `${client.name} 走进了放映厅`, color: client.color });
       return;
@@ -489,6 +493,14 @@ wss.on('connection', (ws) => {
       room.video = msg.video;
       room.state = { playing: false, pos: 0, at: Date.now(), by: client.id };
       broadcast(room, { t: 'video', video: msg.video, state: room.state, by: client.id });
+      return;
+    }
+
+    // 关机（⏻）：把电视关掉，两端一起黑屏，不是"我这台不看了"
+    if (t === 'close') {
+      room.video = null;
+      room.state = { playing: false, pos: 0, at: Date.now(), by: client.id };
+      broadcast(room, { t: 'video', video: null, state: room.state, by: client.id, name: client.name });
       return;
     }
 
@@ -548,9 +560,10 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     if (!room) return;
     room.members.delete(client.id);
+    broadcast(room, { t: 'peer-left', id: client.id });
+    if (client.side) return;   // 内嵌放映厅断开，另一个人还站在屋里，不报"离开"
     broadcast(room, { t: 'members', members: roomSnapshot(room).members });
     broadcast(room, { t: 'system', text: `${client.name} 离开了放映厅` });
-    broadcast(room, { t: 'peer-left', id: client.id });
     if (room.members.size === 0) setTimeout(() => {
       const r = rooms.get(room.code);
       if (r && r.members.size === 0) rooms.delete(room.code);

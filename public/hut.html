@@ -80,12 +80,22 @@
     padding:3px 9px; border-radius:99px; box-shadow:0 6px 16px #c58b9c33; opacity:0; pointer-events:none; transition:.18s}
   .obj:hover .tip{opacity:1; transform:translateX(-50%) translateY(0)}
   /* 电视：屏幕是暗的，表示"关着"，点一下才进观影界面 */
-  .tv{right:20%; bottom:24%; width:clamp(120px,16%,180px); aspect-ratio:16/9; border-radius:11px;
+  .tv{right:20%; bottom:33%; width:clamp(120px,16%,180px); aspect-ratio:16/9; border-radius:11px;
     background:linear-gradient(180deg,#eedae2,#dcbdc9); box-shadow:0 12px 26px #c58b9c44, inset 0 0 0 2px #fff8}
   .tv::before{content:""; position:absolute; inset:9% 7%; border-radius:7px;
     background:linear-gradient(160deg,#4a4258,#5d5270 55%,#3a3348); box-shadow:inset 0 0 16px #0006}
   .tv::after{content:"▶"; position:absolute; inset:9% 7%; display:flex; align-items:center; justify-content:center;
-    font-size:14px; color:#ffffffaa}
+    font-size:14px; color:#ffffffaa; transition:opacity .2s}
+
+  /* 电视里的放映厅：用 left/top/width/height 过渡在"贴电视"和"全屏"之间挪。
+     iframe 元素本身不重建 → 不重新加载 → 缩回电视时片子还在放、声音不断。 */
+  #tvScreen{position:fixed; z-index:45; display:none; border:0; background:#000;
+    border-radius:8px; pointer-events:none; box-shadow:0 10px 26px #00000055;
+    transition:left .26s ease, top .26s ease, width .26s ease, height .26s ease, border-radius .26s ease}
+  #tvScreen.on{display:block}
+  #tvScreen.full{pointer-events:auto; z-index:95; box-shadow:0 30px 90px #000000aa}
+  .tv.lit::before{background:#0b0f16}
+  .tv.lit::after{opacity:0}
   /* 耳机：挂在右墙上 */
   .headphone{right:9%; top:26%; width:60px; height:64px}
   .headphone .band{position:absolute; left:7px; right:7px; top:0; height:42px;
@@ -108,7 +118,8 @@
   /* 气泡与爱心 */
   #bubble{position:absolute; z-index:4; max-width:200px; font-size:12.5px; line-height:1.5;
     background:#fff; border:1px solid var(--line); border-radius:14px; padding:8px 11px;
-    box-shadow:0 10px 24px #c58b9c33; opacity:0; transform:translateY(6px); transition:.22s}
+    box-shadow:0 10px 24px #c58b9c33; opacity:0; transform:translateY(6px); transition:.22s;
+    pointer-events:none}
   #bubble.on{opacity:1; transform:translateY(0)}
   .heart{position:absolute; z-index:4; font-size:16px; pointer-events:none; animation:floatUp 1.5s ease-out forwards}
   @keyframes floatUp{0%{opacity:0; transform:translateY(0) scale(.6)}25%{opacity:1}100%{opacity:0; transform:translateY(-90px) scale(1.15)}}
@@ -193,7 +204,7 @@
     .shelf{width:min(34%,150px); right:8%}
     .sofa{width:34%; height:11%}
     .plant{right:8%; bottom:9%; width:44px; height:56px}
-    .tv{right:12%; bottom:26%; width:min(34%,120px)}
+    .tv{right:12%; bottom:34%; width:min(34%,120px)}
     .headphone{right:8%; top:30%; width:48px; height:52px}
     .headphone .band{left:6px; right:6px; height:34px; border-width:4px}
     .headphone .cup{width:16px; height:22px; border-radius:8px}
@@ -226,7 +237,9 @@
     <div class="rug"></div>
     <div class="plant"></div>
     <!-- 一起看：点电视进放映厅（M1.5 会改成在小屋里直接全屏） -->
-    <div class="obj tv" id="tv" role="button" tabindex="0" aria-label="一起看：进入放映厅"><span class="tip">一起看</span></div>
+    <div class="obj tv" id="tv" role="button" tabindex="0" aria-label="一起看：把电视打开"><span class="tip">一起看</span></div>
+    <!-- 电视里的放映厅：iframe 不搬家 → 缩回电视时片子还在放、声音不断 -->
+    <iframe id="tvScreen" title="放映厅" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
     <!-- 一起听：点耳机升起迷你条 -->
     <div class="obj headphone" id="headphone" role="button" tabindex="0" aria-label="一起听：放首歌">
       <i class="band"></i><i class="cup l"></i><i class="cup r"></i><span class="tip">一起听</span>
@@ -390,8 +403,10 @@
         S.me = m.you;
         if (m.room.pet) applyPet(m.room.pet);
         renderMembers(m.room.members);
+        onRoomVideo(!!m.room.video);
       }
       if (m.t === 'members') renderMembers(m.members);
+      if (m.t === 'video') onRoomVideo(!!m.video);
       if (m.t === 'pet') {
         applyPet(m.pet);
         const mine = S.me && m.act && m.by && m.by === myName;
@@ -471,8 +486,74 @@
   el.pet.addEventListener('click', () => act('pat'));
 
   /* ---------------- 两个物件：电视=一起看，耳机=一起听 ---------------- */
-  function goTheater() {
-    location.href = '/theater.html?r=' + encodeURIComponent(roomCode);
+  // 电视里的放映厅跑在一个 iframe 里：位置靠 CSS 过渡在"贴着电视"和"全屏"之间挪，
+  // iframe 元素本身一直待在 DOM 里 —— 不重新加载，所以缩回来时片子还在放。
+  const tvScreen = document.getElementById('tvScreen');
+  const TV = { full: false, hasVideo: false, loaded: false };
+
+  function tvRect() {
+    const r = el.tv.getBoundingClientRect();
+    const pad = Math.max(3, Math.round(r.width * 0.055));
+    return {
+      left: Math.round(r.left + pad), top: Math.round(r.top + pad),
+      width: Math.max(40, Math.round(r.width - pad * 2)),
+      height: Math.max(24, Math.round(r.height - pad * 2)),
+    };
+  }
+  function placeCompact() {
+    const r = tvRect();
+    tvScreen.style.left = r.left + 'px';
+    tvScreen.style.top = r.top + 'px';
+    tvScreen.style.width = r.width + 'px';
+    tvScreen.style.height = r.height + 'px';
+    tvScreen.style.borderRadius = '8px';
+  }
+  function ensureScreen() {
+    if (TV.loaded) return;
+    tvScreen.src = '/theater.html?r=' + encodeURIComponent(roomCode) + '&embed=1';
+    TV.loaded = true;
+    tvScreen.addEventListener('load', () => postMini(!TV.full), { once: true });
+  }
+  // 通知里层：现在是在电视框里（mini=只留画面）还是全屏（完整界面）
+  function postMini(on) {
+    try { tvScreen.contentWindow.postMessage({ __lx: 'mini', on: !!on }, '*'); } catch {}
+  }
+  function openScreen() {
+    ensureScreen();
+    placeCompact();          // 先摆到电视位置，再放大，过渡才自然
+    tvScreen.classList.add('on');
+    postMini(false);
+    requestAnimationFrame(() => {
+      TV.full = true;
+      tvScreen.classList.add('full');
+      tvScreen.style.left = '0px';
+      tvScreen.style.top = '0px';
+      tvScreen.style.width = '100vw';
+      tvScreen.style.height = '100dvh';
+      tvScreen.style.borderRadius = '0px';
+      try { tvScreen.focus(); } catch { /* 有的浏览器不让跨文档 focus */ }
+    });
+  }
+  function closeScreen() {
+    if (!TV.full) return;
+    TV.full = false;
+    tvScreen.classList.remove('full');
+    placeCompact();
+    postMini(true);
+    if (!TV.hasVideo) setTimeout(() => { if (!TV.full) tvScreen.classList.remove('on'); }, 280);
+  }
+  function onRoomVideo(has) {
+    TV.hasVideo = !!has;
+    el.tv.classList.toggle('lit', TV.hasVideo);
+    if (TV.hasVideo) {
+      ensureScreen();
+      tvScreen.classList.add('on');
+      if (!TV.full) { placeCompact(); postMini(true); }
+    } else {
+      // 电视被关了（自己按的 ⏻ 或对方关的）：如果正全屏，就退回小屋
+      if (TV.full) closeScreen();
+      if (!TV.full) setTimeout(() => { if (!TV.hasVideo && !TV.full) tvScreen.classList.remove('on'); }, 280);
+    }
   }
 
   /* ---------------- 迷你播放条：位置记忆 + 拖动（M2 才放歌） ---------------- */
@@ -551,12 +632,23 @@
   document.getElementById('lbPlay').addEventListener('click', () => showBubble('M2 才有歌可放'));
   document.getElementById('lbNext').addEventListener('click', () => showBubble('M2 才有歌可放'));
 
-  el.tv.addEventListener('click', goTheater);
+  el.tv.addEventListener('click', openScreen);
   el.headphone.addEventListener('click', openListen);
   // 键盘也能进（tabindex 已在 HTML 里）
   [el.tv, el.headphone].forEach((n) => n.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); n.click(); }
   }));
+
+  /* 电视状态：里层（iframe 里的放映厅）说有没有片子；Esc 让我缩回去 */
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d) return;
+    if (d.__lx === 'tv') { TV.playing = !!d.playing; TV.title = d.title || ''; onRoomVideo(!!d.video); }
+    if (d.__lx === 'escape') closeScreen();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeScreen(); });
+  addEventListener('resize', () => { if (tvScreen.classList.contains('on') && !TV.full) placeCompact(); });
+  addEventListener('scroll', () => { if (!TV.full) placeCompact(); });
   document.getElementById('btnFeed').onclick = () => act('feed');
   document.getElementById('btnPat').onclick = () => act('pat');
   document.getElementById('btnPlay').onclick = () => { act('pat'); popHearts(8, '✨'); };
@@ -570,6 +662,9 @@
 
   connect();
   wander();
+
+  // 调试用：控制台里 __tv.TV 能看到电视状态，__tv.open()/close() 手动开关
+  window.__tv = { TV, open: openScreen, close: closeScreen, screen: tvScreen };
   // 点电视跳去放映厅时先主动告辞：成员列表里就不会留一条僵尸等 45 秒
   addEventListener('pagehide', () => send({ t: 'bye' }));
 })();

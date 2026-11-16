@@ -67,6 +67,27 @@ body{
   border:1px solid #ffffff1a; padding:8px 14px; border-radius:99px; font-size:12.5px; pointer-events:none}
 .toast[hidden]{display:none}
 
+/* ===================== 内嵌模式（小屋里的电视） ===================== */
+/* embed=1：藏掉自己的顶栏/底栏，侧栏变右侧抽屉；放大缩小由外层改 iframe 尺寸 */
+.embed-tools{display:none}
+body.embed{background:#000}
+body.embed .topbar, body.embed .under{display:none}
+body.embed #app{grid-template-columns:1fr}
+body.embed .stage-wrap{padding:0; gap:0}
+body.embed .stage{border-radius:0}
+body.embed .embed-tools{position:absolute; right:12px; top:12px; z-index:70; display:flex; gap:8px}
+.embed-tools .tool{width:34px; height:34px; border-radius:50%; border:1px solid #ffffff26;
+  background:#0b0f16cc; color:#dfe5ef; font-size:15px; line-height:1; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; backdrop-filter:blur(6px)}
+.embed-tools .tool:hover{background:#ff6b9d33; color:#fff; border-color:#ff9db866}
+body.embed .side{position:fixed; right:0; top:0; bottom:0; width:min(340px,86vw); z-index:60;
+  transform:translateX(102%); transition:transform .26s ease;
+  box-shadow:-18px 0 46px #000000a8; border-left:1px solid #ffffff14}
+body.embed.side-open .side{transform:none}
+/* 缩回电视框（mini）：只留画面，控制条/按钮全藏起来，不然 160×90 里挤成马赛克 */
+body.mini .controls, body.mini .embed-tools, body.mini .bigplay,
+body.mini .toast, body.mini .peer-wait, body.mini .buffering{display:none !important}
+
 .controls{position:absolute; left:0; right:0; bottom:0; padding:26px 14px 10px;
   background:linear-gradient(to top,#000000c9,#0000); transition:opacity .25s}
 .controls.hide{opacity:0; pointer-events:none}
