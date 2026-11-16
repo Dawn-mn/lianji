@@ -159,8 +159,23 @@
   .row input[type=checkbox]:checked{background:linear-gradient(90deg,#ffb3c8,#ff85a8)}
   .row input[type=checkbox]:checked::after{left:19px}
   .dim{font-size:11.5px; color:var(--dim); margin:2px 0 0; line-height:1.7}
-  .modal-card > .ok{margin-top:16px; width:100%; border:0; font:inherit; font-size:13.5px; padding:11px;
-    border-radius:12px; background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff; cursor:pointer}
+  .modal-card > .ok{margin-top:16px; width:100%; border:0; font:inherit; font-size:13.5px; padding:11px;    border-radius:12px; background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff; cursor:pointer}
+
+  /* 电话弹窗：列出来的每条地址都能一键复制，再配一个二维码给手机 */
+  .call-card h2{margin-bottom:2px}
+  .call-links{display:flex; flex-direction:column; gap:8px; margin:12px 0 14px}
+  .call-item{display:flex; align-items:center; gap:10px; padding:9px 11px; border-radius:12px;
+    background:#fffafc; border:1px solid var(--line)}
+  .call-item .u{flex:1; min-width:0}
+  .call-item .u b{display:block; font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .call-item .u span{font-size:10.5px; color:var(--dim)}
+  .call-item button{flex:none; border:0; font:inherit; font-size:11.5px; padding:6px 11px; border-radius:99px;
+    background:#fff2f6; color:#b3717f; cursor:pointer}
+  .call-item button:active{transform:translateY(1px)}
+  .call-qr{display:flex; gap:12px; align-items:center; padding:12px; border-radius:14px; background:#fff}
+  .call-qr img{width:128px; height:128px; border-radius:8px; background:#fff}
+  .call-qr b{font-size:12.5px}
+  .call-qr p{margin-top:4px}
 
   /* 迷你播放条：浮在小屋上面，只有 ⠿ 把手能拖（避免和进度条抢手指） */
   .listen-bar{position:fixed; left:0; top:0; z-index:50; display:flex; align-items:center; gap:9px;
@@ -275,6 +290,7 @@
     <span class="room" id="roomCode">—</span>
     <div class="grow"></div>
     <div class="mem" id="members"></div>
+    <button class="gear" id="btnCall" title="叫 TA 进来（发链接/扫码）" aria-label="邀请">📞</button>
     <button class="gear" id="btnSettings" title="设置" aria-label="设置">⚙</button>
   </header>
 
@@ -401,6 +417,23 @@
   </div>
 </div>
 
+<!-- 电话：点一下就弹"叫 TA 进来" -->
+<div class="modal" id="callModal" hidden>
+  <div class="modal-card call-card">
+    <h2>叫 TA 进来</h2>
+    <p class="dim">同一个房间号才对得上。挑一条对方能打开的地址发过去，房间号已经带上了。</p>
+    <div class="call-links" id="callLinks"><p class="dim">正在获取地址…</p></div>
+    <div class="call-qr" id="callQr" hidden>
+      <img id="callQrImg" alt="扫码进来">
+      <div>
+        <b>手机扫这个</b>
+        <p class="dim" id="callQrHint">要连同一个 WiFi（或同一个 Radmin 网络）。</p>
+      </div>
+    </div>
+    <button class="ok" id="btnCloseCall">关闭</button>
+  </div>
+</div>
+
 <script>
 (() => {
   const el = {
@@ -416,6 +449,7 @@
     tv: document.getElementById('tv'),
     headphone: document.getElementById('headphone'),
     btnSettings: document.getElementById('btnSettings'),
+    btnCall: document.getElementById('btnCall'),
   };
 
   const q = new URLSearchParams(location.search);
@@ -461,6 +495,64 @@
   document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
   settingsModal.addEventListener('click', (e) => { if (e.target === settingsModal) closeSettings(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !settingsModal.hidden) closeSettings(); });
+
+  /* ---------------- 电话：把邀请链接掏出来 ----------------
+     地址由服务端按网卡枚举（/api/links），和放映厅那个「邀请」同一份数据源，
+     所以两边给出的地址不会打架。二维码优先用"对方真能打开"的那条（不是 VPN 虚拟 IP）。 */
+  const callModal = document.getElementById('callModal');
+  const callLinks = document.getElementById('callLinks');
+  const callQr = document.getElementById('callQr');
+  const callQrImg = document.getElementById('callQrImg');
+  const callQrHint = document.getElementById('callQrHint');
+
+  function withRoom(u) { return u.replace(/\/+$/, '') + '/?r=' + encodeURIComponent(roomCode); }
+
+  async function openCall() {
+    callModal.hidden = false;
+    callLinks.innerHTML = '<p class="dim">正在获取地址…</p>';
+    try {
+      const d = await (await fetch('/api/links')).json();
+      const all = d.links || [];
+      const reachable = all.filter((l) => !/只有你/.test(l.label));
+      const list = reachable.length ? reachable : all;
+      callLinks.innerHTML = list.map((l) => (
+        '<div class="call-item" data-url="' + escapeHtml(withRoom(l.url)) + '">'
+        + '<div class="u"><b>' + escapeHtml(withRoom(l.url)) + '</b><span>' + escapeHtml(l.label) + '</span></div>'
+        + '<button type="button">复制</button></div>'
+      )).join('') || '<p class="dim">这个网络里没找到可用的地址。</p>';
+      const best = reachable.find((l) => !/虚拟局域网|VPN/i.test(l.label)) || reachable[0];
+      if (best) {
+        callQrImg.src = '/api/qr.svg?u=' + encodeURIComponent(withRoom(best.url)) + '&size=4';
+        callQrHint.textContent = /虚拟局域网|VPN/i.test(best.label)
+          ? '这条是虚拟局域网的地址，手机不装同样的工具就连不上；扫不动就手打上面那条。'
+          : '要连同一个 WiFi（或同一个 Radmin 网络）。';
+        callQr.hidden = false;
+      } else {
+        callQr.hidden = true;
+      }
+    } catch (e) {
+      callLinks.innerHTML = '<p class="dim">拿不到地址：' + escapeHtml(e.message) + '</p>';
+    }
+  }
+  function closeCall() { callModal.hidden = true; }
+  el.btnCall.addEventListener('click', openCall);
+  document.getElementById('btnCloseCall').addEventListener('click', closeCall);
+  callModal.addEventListener('click', (e) => { if (e.target === callModal) closeCall(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !callModal.hidden) closeCall(); });
+  callLinks.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const url = btn.closest('.call-item').dataset.url;
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = '已复制';
+    } catch {
+      btn.textContent = '按 Ctrl+C';
+      const r = document.createRange(); r.selectNodeContents(btn.closest('.call-item').querySelector('b'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    }
+    setTimeout(() => { btn.textContent = '复制'; }, 1600);
+  });
 
   const S = { me: null, pet: { hunger: 70, mood: 60, x: 50 }, walkTimer: 0 };
 
@@ -806,6 +898,13 @@
     }
   }
 
+  /* 纠偏分三段（借鉴 Syncplay 的"慢放追 + 二次确认"思路）：
+     - < 120ms：不动（人体感不出来，也不值当挪）
+     - 120ms–2s：改 playbackRate（0.97–1.03 慢慢追）。音频元素默认 preservesPitch=true，
+       所以调速率只变快慢、不变调，±3% 听不出来；绝不做"跳"——跳一下比走音更刺耳。
+     - > 2s 或 force：才真的 seek，而且**连续两次超阈值才动手**，
+       避免某一次测量误差（比如标签切到后台被节流）造成假跳段。 */
+  let seekPending = 0;
   function musicSync(force) {
     if (!MU.track) { try { audio.pause(); } catch {} return; }
     if (!audio.src) return;
@@ -814,8 +913,24 @@
     if (Number.isFinite(dur) && dur > 0 && want > dur - 0.25) {
       if (!MU.playing) return;
     }
-    if (force || Math.abs((audio.currentTime || 0) - want) > 0.3) {
+    const drift = (audio.currentTime || 0) - want;
+    const ad = Math.abs(drift);
+    const hard = 2;            // 秒，超过才考虑硬跳
+    if (force) {
       try { audio.currentTime = want; } catch {}
+      seekPending = 0;
+      audio.playbackRate = 1;
+    } else if (ad > hard) {
+      seekPending += 1;
+      if (seekPending >= 2) { try { audio.currentTime = want; } catch {} seekPending = 0; audio.playbackRate = 1; }
+    } else if (ad > 0.12 && MU.playing && !audio.paused) {
+      seekPending = 0;
+      // drift 为正 = 我跑快了 → 减速；为负 → 加速。系数 0.6 让它几秒内收敛。
+      const r = Math.max(0.97, Math.min(1.03, 1 - drift * 0.6));
+      audio.playbackRate = r;
+    } else {
+      seekPending = 0;
+      if (audio.playbackRate !== 1) audio.playbackRate = 1;
     }
     if (MU.playing) {
       if (audio.paused) audio.play().catch(() => { showBubble('点一下页面，浏览器才允许放声音'); });
