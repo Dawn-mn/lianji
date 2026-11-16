@@ -104,6 +104,34 @@
     background:linear-gradient(180deg,#ffd9e4,#f3b3c6); box-shadow:0 4px 10px #c58b9c44}
   .headphone .cup.l{left:0} .headphone .cup.r{right:0}
 
+  /* 原则：功能做成屋里的东西，而不是顶栏按钮。
+     电话＝叫 TA 进来；画框＝设置。以后加功能也照这个来（见 README 第十节）。 */
+  .phone{right:27%; top:8%; width:48px; height:64px}
+  /* 听筒：一根横杆 + 两头的鼓包，这样才读得出"电话"而不是别的什么 */
+  .phone .handset{position:absolute; left:0; right:0; top:0; height:12px; border-radius:6px;
+    background:linear-gradient(180deg,#fbe7ee,#e2b9c8); box-shadow:0 4px 9px #c58b9c33}
+  .phone .handset::before,.phone .handset::after{content:""; position:absolute; top:-3px; width:13px; height:18px;
+    border-radius:6px; background:linear-gradient(180deg,#f7dde6,#dcb0c0)}
+  .phone .handset::before{left:-2px} .phone .handset::after{right:-2px}
+  .phone .body{position:absolute; left:7px; right:7px; top:15px; bottom:0; border-radius:6px 6px 8px 8px;
+    background:linear-gradient(180deg,#fdf3f6,#ecd0da); box-shadow:0 8px 16px #c58b9c33, inset 0 0 0 2px #fff9}
+  /* 拨号盘：一圈小孔，比"一个圆点"更像老电话 */
+  .phone .body::before{content:""; position:absolute; left:50%; top:34%; width:20px; height:20px; margin:-10px 0 0 -10px;
+    border-radius:50%; background:#fff; box-shadow:inset 0 0 0 2px #e3bcc9}
+  .phone .body::after{content:""; position:absolute; left:50%; top:34%; width:4px; height:4px; margin:-2px 0 0 -2px;
+    border-radius:50%; background:#e3bcc9}
+  /* 电话线：从机身底下垂下来一段 */
+  .phone .cord{position:absolute; left:50%; bottom:-15px; width:10px; height:17px; margin-left:-5px;
+    border:2px solid #ddb4c2; border-top:0; border-radius:0 0 9px 9px}
+  .frame{left:38%; top:8%; width:58px; height:72px; border-radius:5px;
+    background:linear-gradient(180deg,#fffdf9,#f2e7d7); box-shadow:0 10px 20px #c58b9c33, inset 0 0 0 5px #ecdbc6}
+  .frame .pic{position:absolute; inset:8px; border-radius:3px; overflow:hidden;
+    background:linear-gradient(170deg,#ffe6ee,#dfe9fb)}
+  .frame .pic::before{content:""; position:absolute; left:-6%; right:-6%; bottom:-8%; height:56%;
+    background:#cfe3d2; border-radius:60% 40% 0 0 / 70% 55% 0 0}
+  .frame .pic::after{content:""; position:absolute; right:14%; top:16%; width:11px; height:11px;
+    border-radius:50%; background:#ffe9a8}
+
   /* 桌宠：先用你画的那只猫的头当 sprite。走动靠 transform，呼吸靠 keyframes */
   #pet{position:absolute; bottom:12%; width:132px; height:132px; margin-left:-66px;
     left:50%; transition:left 2.4s cubic-bezier(.4,0,.3,1); cursor:pointer; z-index:3}
@@ -290,8 +318,6 @@
     <span class="room" id="roomCode">—</span>
     <div class="grow"></div>
     <div class="mem" id="members"></div>
-    <button class="gear" id="btnCall" title="叫 TA 进来（发链接/扫码）" aria-label="邀请">📞</button>
-    <button class="gear" id="btnSettings" title="设置" aria-label="设置">⚙</button>
   </header>
 
   <div class="room" id="room">
@@ -308,6 +334,15 @@
     <!-- 一起听：点耳机升起迷你条 -->
     <div class="obj headphone" id="headphone" role="button" tabindex="0" aria-label="一起听：放首歌">
       <i class="band"></i><i class="cup l"></i><i class="cup r"></i><span class="tip">一起听</span>
+    </div>
+    <!-- 叫 TA 进来：墙上挂一台老式电话，点一下弹邀请链接（功能做成家具，不堆在顶栏） -->
+    <div class="obj phone" id="btnCall" role="button" tabindex="0" aria-label="叫 TA 进来：电话">
+      <i class="handset"></i><i class="body"></i><i class="cord"></i>
+      <span class="tip">叫 TA 进来</span>
+    </div>
+    <!-- 设置：墙上一幅小画框（点开是设置面板） -->
+    <div class="obj frame" id="btnSettings" role="button" tabindex="0" aria-label="设置：墙上的画框">
+      <i class="pic"></i><span class="tip">设置</span>
     </div>
     <!-- 占位用的猫：纯 SVG 画的，不是任何人的作品。等你自己画好替换它 -->
     <div id="pet"><svg viewBox="0 0 120 120" aria-label="占位桌宠">
