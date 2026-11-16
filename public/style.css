@@ -165,6 +165,15 @@ select#qn{background:#12151d; color:#cfd6e4; border:1px solid var(--line); borde
 .dot.on{background:var(--ok); box-shadow:0 0 8px #51cf66aa}
 .meter{width:70px; height:4px; background:#1e2432; border-radius:99px; overflow:hidden}
 .meter i{display:block; height:100%; width:0; background:linear-gradient(90deg,#51cf66,#ffd43b); transition:width .08s}
+/* 对方声音：视频是压过响度的成品，麦克风是原始电平，所以给一个手动倍率兜底 */
+.voice-vol{display:flex; align-items:center; gap:8px; padding:0 16px 12px; font-size:11.5px; color:var(--dim)}
+.voice-vol .vv-label{flex:none}
+.voice-vol .vv-val{flex:none; width:38px; text-align:right; color:#cfd6e4; font-variant-numeric:tabular-nums}
+.voice-vol input[type=range]{flex:1; min-width:0; -webkit-appearance:none; appearance:none; height:4px;
+  background:#1e2432; border-radius:99px; outline:none; cursor:pointer}
+.voice-vol input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; appearance:none; width:12px; height:12px;
+  border-radius:50%; background:#ff6b9d; border:2px solid #10131a; box-shadow:0 0 0 1px #ff6b9d80}
+.voice-vol input[type=range]::-moz-range-thumb{width:12px; height:12px; border-radius:50%; background:#ff6b9d; border:2px solid #10131a}
 
 /* ================= 搜索 ================= */
 .search-bar{display:flex; align-items:center; gap:6px; margin:0 16px 10px; padding:0 10px;

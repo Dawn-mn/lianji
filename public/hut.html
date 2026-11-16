@@ -190,6 +190,55 @@
     border:1px solid var(--line); background:#fffafc; color:var(--ink)}
   .listen-panel input:disabled{opacity:.7}
 
+  /* ---------- 一起听 M2：唱片、进度、歌单、Now Playing ---------- */
+  .listen-bar .disc{overflow:hidden; background:conic-gradient(from 0deg,#fbd0de,#f0aec4,#fbd0de)}
+  .listen-bar .disc img{width:100%; height:100%; object-fit:cover; display:block}
+  .listen-bar.spinning .disc::after{display:none}
+  .listen-bar.spinning .disc{animation:lspin 7s linear infinite}
+  @keyframes lspin{to{transform:rotate(360deg)}}
+  .listen-bar .lb-progress{position:absolute; left:12px; right:12px; bottom:5px; height:2px; border-radius:2px;
+    background:#ffe3ec; overflow:hidden; display:block}
+  .listen-bar .lb-progress i{display:block; height:100%; width:0; background:var(--pink); transition:width .25s linear}
+
+  .listen-panel .lp-list{max-height:46vh; overflow-y:auto; margin-top:10px; display:flex; flex-direction:column; gap:6px}
+  .lp-item{display:flex; gap:9px; align-items:center; padding:6px; border-radius:11px; cursor:pointer; background:#fffafc}
+  .lp-item:hover{background:#fff2f6}
+  .lp-item img{width:44px; height:44px; border-radius:8px; object-fit:cover; flex:none; background:#ffe3ec}
+  .lp-item .t{flex:1; min-width:0}
+  .lp-item .t b{display:block; font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .lp-item .t span{font-size:10.5px; color:var(--dim)}
+  .lp-empty{font-size:11.5px; color:var(--dim); padding:8px 2px; line-height:1.5}
+
+  .np{position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(circle at 50% 28%, #fffafc, #ffe9f1 62%, #ffd9e6)}
+  .np[hidden]{display:none}
+  .np-inner{width:min(430px,92vw); text-align:center; position:relative}
+  .np-x{position:absolute; right:0; top:-4px; border:0; background:#fff; width:30px; height:30px;
+    border-radius:50%; cursor:pointer; color:#b3717f; box-shadow:0 4px 12px #b3717f26}
+  .np-disc{width:min(248px,58vw); aspect-ratio:1; margin:0 auto 18px; border-radius:50%; overflow:hidden;
+    box-shadow:0 18px 44px #b3717f4d; background:conic-gradient(#fbd0de,#f0aec4,#fbd0de); position:relative}
+  .np-disc img{width:100%; height:100%; object-fit:cover; display:block}
+  .np-disc::after{content:""; position:absolute; left:50%; top:50%; width:16%; height:16%; transform:translate(-50%,-50%);
+    border-radius:50%; background:#fffafc; box-shadow:inset 0 0 0 1px var(--line)}
+  .np.playing .np-disc{animation:lspin 8s linear infinite}
+  .np-title{font-size:16px; font-weight:600; margin-bottom:3px; padding:0 10px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .np-sub{font-size:12px; color:var(--dim); margin-bottom:16px}
+  .np-seek{display:flex; align-items:center; gap:8px; font-size:11px; color:var(--dim)}
+  .np-seek input{flex:1; min-width:0; -webkit-appearance:none; appearance:none; height:4px;
+    border-radius:99px; background:#ffd7e3; outline:none; cursor:pointer}
+  .np-seek input::-webkit-slider-thumb{-webkit-appearance:none; appearance:none; width:12px; height:12px;
+    border-radius:50%; background:var(--pink); border:0}
+  .np-seek input::-moz-range-thumb{width:12px; height:12px; border:0; border-radius:50%; background:var(--pink)}
+  .np-btns{display:flex; justify-content:center; align-items:center; gap:18px; margin:16px 0 6px}
+  .np-btn{border:0; background:#fff; width:42px; height:42px; border-radius:50%; cursor:pointer; font-size:15px;
+    color:#b3717f; box-shadow:0 6px 16px #b3717f26}
+  .np-btn.main{width:56px; height:56px; font-size:19px; background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff}
+  .np-btn:active{transform:translateY(1px)}
+  .np-queue{max-height:126px; overflow-y:auto; margin-top:12px; text-align:left; font-size:11.5px}
+  .np-queue .q{display:flex; gap:8px; padding:5px 9px; border-radius:9px; cursor:pointer; color:#7a5c66}
+  .np-queue .q.on{background:#fff; color:var(--ink); font-weight:600}
+
   /* 手机竖屏：头部挤成两行就难看，先保住标题和按钮，次要信息让位 */
   @media (max-width:560px){
     header{padding:10px 12px 4px; gap:8px; flex-wrap:nowrap; overflow:hidden}
@@ -308,23 +357,48 @@
   </div>
 </div>
 
-<!-- 迷你播放条：M1 只是把位置/拖动/记忆做出来，M2 才真的放歌 -->
+<!-- 迷你播放条：M2 起真的放歌（封面 / 进度 / 上一首下一首 / 展开成大播放器） -->
 <div class="listen-bar" id="listenBar" hidden>
   <span class="drag" id="listenDrag" title="按住拖动（双击复位）" aria-label="拖动">⠿</span>
-  <div class="disc" aria-hidden="true"></div>
+  <div class="disc" id="lbDisc"></div>
   <div class="meta" id="listenMeta">
     <b id="lbTitle">还没有放歌</b>
-    <span id="lbSub">M2 才有歌，先把位置做好</span>
+    <span id="lbSub">点耳机开始一起听</span>
   </div>
   <button class="ib" id="lbPlay" title="播放/暂停">▶</button>
   <button class="ib" id="lbNext" title="下一首">⏭</button>
+  <button class="ib" id="lbOpen" title="展开">⤢</button>
   <button class="ib" id="lbClose" title="收起">✕</button>
+  <i class="lb-progress"><i id="lbProgress"></i></i>
 </div>
+
+<audio id="musicAudio" preload="auto"></audio>
 
 <div class="listen-panel" id="listenPanel" hidden>
   <div class="lp-head"><b>一起听</b><button id="lpClose" aria-label="关闭">✕</button></div>
-  <input id="lpSearch" placeholder="搜歌（M2 才有结果）" disabled>
-  <p class="dim">M2 才接 B 站音频。现在这块只是个空浮层，位置和尺寸先定下来，免得以后返工。</p>
+  <input id="lpSearch" placeholder="搜歌：歌名 / UP主 / BV 号，回车">
+  <div class="lp-list" id="lpList"><div class="lp-empty">搜一首试试，点结果就开始放（两边一起）</div></div>
+</div>
+
+<!-- Now Playing：点迷你条封面/⤢ 展开，唱片转起来 -->
+<div class="np" id="np" hidden>
+  <div class="np-inner">
+    <button class="np-x" id="npClose" aria-label="收起">✕</button>
+    <div class="np-disc" id="npDisc"></div>
+    <div class="np-title" id="npTitle">还没有放歌</div>
+    <div class="np-sub" id="npSub">两个人听同一首</div>
+    <div class="np-seek">
+      <span id="npCur">0:00</span>
+      <input type="range" id="npRange" min="0" max="1000" value="0" aria-label="进度">
+      <span id="npDur">0:00</span>
+    </div>
+    <div class="np-btns">
+      <button class="np-btn" id="npPrev" title="上一首">⏮</button>
+      <button class="np-btn main" id="npPlay" title="播放/暂停">▶</button>
+      <button class="np-btn" id="npNext" title="下一首">⏭</button>
+    </div>
+    <div class="np-queue" id="npQueue"></div>
+  </div>
 </div>
 
 <script>
@@ -396,7 +470,7 @@
 
   function connect() {
     ws = new WebSocket(wsUrl);
-    ws.onopen = () => send({ t: 'hello', room: roomCode, name: myName });
+    ws.onopen = () => { send({ t: 'hello', room: roomCode, name: myName }); startPing(); };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === 'welcome') {
@@ -404,7 +478,11 @@
         if (m.room.pet) applyPet(m.room.pet);
         renderMembers(m.room.members);
         onRoomVideo(!!m.room.video);
+        if (m.room.music) { musicApply(m.room.music); openListen(); }
       }
+      if (m.t === 'pong') onPong(m);
+      if (m.t === 'music') musicApply(m.music, m.act, m.name);
+      if (m.t === 'music-error') { showBubble('放不出来：' + (m.error || '未知原因')); }
       if (m.t === 'members') renderMembers(m.members);
       if (m.t === 'video') onRoomVideo(!!m.video);
       if (m.t === 'pet') {
@@ -418,6 +496,27 @@
     ws.onclose = () => setTimeout(connect, 1500);
   }
   function send(o) { if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(o)); } catch {} } }
+
+  /* 时钟对齐：一起听要比"播放位置"，两台机器的本地时间差几秒就会明显不同步，
+     所以先 ping 几轮，取 RTT 最小的那次估出 serverNow - Date.now() 的偏移 */
+  let clockOff = 0;
+  const pings = [];
+  let pingTimer = 0;
+  function startPing() {
+    clearInterval(pingTimer);
+    const once = () => send({ t: 'ping', t0: Date.now() });
+    once();
+    pingTimer = setInterval(once, 3000);
+  }
+  function onPong(m) {
+    const rtt = Date.now() - m.t0;
+    pings.push({ rtt, off: m.serverNow - (m.t0 + rtt / 2) });
+    while (pings.length > 6) pings.shift();
+    let best = pings[0];
+    for (const p of pings) if (p.rtt < best.rtt) best = p;
+    clockOff = best.off;
+  }
+  const serverNow = () => Date.now() + clockOff;
 
   function renderMembers(list) {
     el.members.innerHTML = (list || []).map((m) =>
@@ -629,8 +728,7 @@
   document.getElementById('lbClose').addEventListener('click', closeListen);
   document.getElementById('listenMeta').addEventListener('click', () => { listenPanel.hidden = false; });
   document.getElementById('lpClose').addEventListener('click', () => { listenPanel.hidden = true; });
-  document.getElementById('lbPlay').addEventListener('click', () => showBubble('M2 才有歌可放'));
-  document.getElementById('lbNext').addEventListener('click', () => showBubble('M2 才有歌可放'));
+  document.getElementById('lbDisc').addEventListener('click', () => openNP());
 
   el.tv.addEventListener('click', openScreen);
   el.headphone.addEventListener('click', openListen);
@@ -661,6 +759,179 @@
     S.pet.mood = Math.max(0, S.pet.mood - 0.6);
     applyPet(S.pet);
   }, 60000);
+
+  /* ================= 一起听（M2）：真的放歌，两边同步 ================= */
+  const audio = document.getElementById('musicAudio');
+  const npBox = document.getElementById('np');
+  const MU = { track: null, queue: [], idx: -1, playing: false, pos: 0, at: 0 };
+  const barEl = { title: document.getElementById('lbTitle'), sub: document.getElementById('lbSub'), disc: document.getElementById('lbDisc'),
+    play: document.getElementById('lbPlay'), prog: document.getElementById('lbProgress') };
+  const npEl = { disc: document.getElementById('npDisc'), title: document.getElementById('npTitle'), sub: document.getElementById('npSub'),
+    cur: document.getElementById('npCur'), dur: document.getElementById('npDur'), range: document.getElementById('npRange'),
+    play: document.getElementById('npPlay'), queue: document.getElementById('npQueue') };
+  let npDragging = false;
+
+  const fmt = (s) => {
+    s = Math.max(0, Math.floor(Number(s) || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+
+  // 现在应该播到第几秒（用对齐后的服务器时间算，两边算出来一样）
+  function musicExpect() {
+    if (!MU.track) return 0;
+    const extra = MU.playing ? (serverNow() - MU.at) / 1000 : 0;
+    return Math.max(0, MU.pos + extra);
+  }
+
+  function musicApply(m, act, byName) {
+    if (!m) return;
+    const changed = !MU.track || !m.track || m.track.bvid !== MU.track.bvid;
+    MU.track = m.track || null;
+    MU.queue = m.queue || [];
+    MU.idx = typeof m.idx === 'number' ? m.idx : -1;
+    MU.playing = !!m.playing;
+    MU.pos = Number(m.pos) || 0;
+    MU.at = m.at || Date.now();
+    if (MU.track && MU.track.audioUrl && changed) {
+      audio.src = MU.track.audioUrl;
+      try { audio.load(); } catch {}
+      // 换歌时浏览器要求有用户手势才让出声，先试一次，被拦就提示点一下
+      audio.play().catch(() => {});
+    }
+    musicSync(true);
+    renderMusic();
+    if (act && byName && byName !== myName) {
+      if (act === 'load') showBubble(`${byName} 放了一首`);
+      else if (act === 'next' || act === 'prev') showBubble(`${byName} 切歌了`);
+    }
+  }
+
+  function musicSync(force) {
+    if (!MU.track) { try { audio.pause(); } catch {} return; }
+    if (!audio.src) return;
+    const want = musicExpect();
+    const dur = Number(audio.duration);
+    if (Number.isFinite(dur) && dur > 0 && want > dur - 0.25) {
+      if (!MU.playing) return;
+    }
+    if (force || Math.abs((audio.currentTime || 0) - want) > 0.3) {
+      try { audio.currentTime = want; } catch {}
+    }
+    if (MU.playing) {
+      if (audio.paused) audio.play().catch(() => { showBubble('点一下页面，浏览器才允许放声音'); });
+    } else if (!audio.paused) {
+      audio.pause();
+    }
+  }
+  setInterval(() => musicSync(false), 1000);
+
+  function musicCmd(act, extra) { send(Object.assign({ t: 'music', act, by: myName }, extra || {})); }
+
+  function togglePlay() {
+    if (!MU.track) { listenPanel.hidden = false; return; }
+    const pos = audio.currentTime || MU.pos || 0;
+    MU.playing = !MU.playing;
+    MU.pos = pos;
+    MU.at = serverNow();
+    musicSync(true);
+    renderMusic();
+    musicCmd(MU.playing ? 'play' : 'pause', { pos });
+  }
+  function seekTo(sec) {
+    if (!MU.track) return;
+    const dur = Number(audio.duration) || 0;
+    const want = Math.max(0, Math.min(Number(sec) || 0, dur || 1e9));
+    MU.pos = want;
+    MU.at = serverNow();
+    try { audio.currentTime = want; } catch {}
+    renderMusic();
+    musicCmd('seek', { pos: want });
+  }
+
+  function renderMusic() {
+    const t = MU.track;
+    barEl.title.textContent = t ? t.title : '还没有放歌';
+    barEl.sub.textContent = t ? `${t.author || ''} · ${fmt(t.dur || audio.duration || 0)}` : '点耳机开始一起听';
+    barEl.disc.innerHTML = t && t.cover ? `<img src="${t.cover}" alt="">` : '';
+    barEl.play.textContent = MU.playing ? '❚❚' : '▶';
+    bar.classList.toggle('spinning', !!MU.playing && !!t);
+    npEl.title.textContent = t ? t.title : '还没有放歌';
+    npEl.sub.textContent = t ? (t.author || '') : '两个人听同一首';
+    npEl.play.textContent = MU.playing ? '❚❚' : '▶';
+    npBox.classList.toggle('playing', !!MU.playing && !!t);
+    npEl.disc.innerHTML = t && t.cover ? `<img src="${t.cover}" alt="">` : '';
+    npEl.queue.innerHTML = (MU.queue || []).map((it, i) =>
+      `<div class="q${i === MU.idx ? ' on' : ''}" data-i="${i}">${i + 1}. ${escapeHtml(it.title || '')}</div>`).join('');
+    updateProgress();
+  }
+  function updateProgress() {
+    const dur = Number(audio.duration) || (MU.track && MU.track.dur) || 0;
+    const cur = audio.currentTime || 0;
+    const pct = dur ? Math.min(100, cur / dur * 100) : 0;
+    barEl.prog.style.width = pct + '%';
+    npEl.cur.textContent = fmt(cur);
+    npEl.dur.textContent = fmt(dur);
+    if (!npDragging) npEl.range.value = String(Math.round(pct * 10));
+  }
+  audio.addEventListener('timeupdate', updateProgress);
+  audio.addEventListener('durationchange', updateProgress);
+  audio.addEventListener('ended', () => musicCmd('end'));
+  document.addEventListener('pointerdown', () => {
+    if (MU.track && MU.playing && audio.paused) musicSync(true);
+  }, true);
+
+  function openNP() { npBox.hidden = false; renderMusic(); }
+  function closeNP() { npBox.hidden = true; }
+  npEl.range.addEventListener('input', () => { npDragging = true; });
+  npEl.range.addEventListener('change', () => {
+    const dur = Number(audio.duration) || 0;
+    npDragging = false;
+    seekTo(Number(npEl.range.value) / 1000 * dur);
+  });
+  npEl.queue.addEventListener('click', (e) => {
+    const n = e.target.closest('.q');
+    if (!n) return;
+    musicCmd('load', { queue: MU.queue, idx: Number(n.dataset.i) });
+  });
+
+  /* 搜歌 → 点结果就放（整页结果就是歌单） */
+  const lpSearch = document.getElementById('lpSearch');
+  const lpList = document.getElementById('lpList');
+  let searchSeq = 0;
+  lpSearch.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    const kw = lpSearch.value.trim();
+    if (!kw) return;
+    const seq = ++searchSeq;
+    lpList.innerHTML = '<div class="lp-empty">搜…</div>';
+    try {
+      const r = await (await fetch('/api/search?q=' + encodeURIComponent(kw))).json();
+      if (seq !== searchSeq) return;
+      if (!r.items || !r.items.length) { lpList.innerHTML = '<div class="lp-empty">没搜到，换个词试试</div>'; return; }
+      lpList._items = r.items;
+      lpList.innerHTML = r.items.map((it, i) =>
+        `<div class="lp-item" data-i="${i}"><img src="${it.cover}" alt="">`
+        + `<div class="t"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.author)} · ${escapeHtml(it.duration)} · ${escapeHtml(it.play)}</span></div></div>`).join('');
+    } catch (err) {
+      lpList.innerHTML = '<div class="lp-empty">搜索失败：' + escapeHtml(err.message) + '</div>';
+    }
+  });
+  lpList.addEventListener('click', (e) => {
+    const n = e.target.closest('.lp-item');
+    if (!n || !lpList._items) return;
+    const queue = lpList._items.map((it) => ({ bvid: it.bvid, title: it.title, author: it.author, cover: it.cover }));
+    musicCmd('load', { queue, idx: Number(n.dataset.i) });
+    listenPanel.hidden = true;
+  });
+
+  document.getElementById('lbPlay').addEventListener('click', togglePlay);
+  document.getElementById('lbNext').addEventListener('click', () => { if (MU.track) musicCmd('next'); else listenPanel.hidden = false; });
+  document.getElementById('lbOpen').addEventListener('click', openNP);
+  document.getElementById('npPlay').addEventListener('click', togglePlay);
+  document.getElementById('npNext').addEventListener('click', () => { if (MU.track) musicCmd('next'); });
+  document.getElementById('npPrev').addEventListener('click', () => { if (MU.track) musicCmd('prev'); });
+  document.getElementById('npClose').addEventListener('click', closeNP);
+  npBox.addEventListener('click', (e) => { if (e.target === npBox) closeNP(); });
 
   connect();
   wander();

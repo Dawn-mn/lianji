@@ -14,6 +14,7 @@ const el = {
   chatList: $('#chatList'), chatInput: $('#chatInput'), btnSend: $('#btnSend'),
   btnMic: $('#btnMic'), voiceDot: $('#voiceDot'), voiceText: $('#voiceText'),
   meterSelf: $('#meterSelf'), syncPill: $('#syncPill'), btnShare: $('#btnShare'),
+  voiceVol: $('#voiceVol'), voiceVolVal: $('#voiceVolVal'),
   inputVideo: $('#inputVideo'), btnLoad: $('#btnLoad'), phTip: $('#phTip'),
   autoWait: $('#autoWait'),
   searchInput: $('#searchInput'), searchPanel: $('#searchPanel'), btnSearchClear: $('#btnSearchClear'),
@@ -1034,6 +1035,15 @@ function sendChat() {
   el.chatInput.value = '';
 }
 el.btnSend.onclick = sendChat;
+
+/* 对方声音滑块：改的是"我这边听到多大"，不影响对方（所以存本机，不存房间） */
+if (el.voiceVol) {
+  el.voiceVol.addEventListener('input', () => {
+    voiceVol = Math.max(0, Math.min(2, Number(el.voiceVol.value) / 100));
+    localStorage.setItem(VOL_KEY, String(Math.round(voiceVol * 100)));
+    applyVoiceVol();
+  });
+}
 el.chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
 
 function renderMembers() {
@@ -1059,6 +1069,23 @@ document.body.appendChild(remoteAudio);
 const VOICE_GAIN = 2.8;          // 起始增益（≈ +9dB）
 const VOICE_TARGET_CPS = 0.12;   // 想把对方声音控制在的电平（≈ -18dBFS）
 let voiceGraph = null, voiceWanted = false;
+/* 手动倍率：自动增益只负责"拉到差不多"，觉得还小/太大就自己拖滑块（0–200%，存本机） */
+const VOL_KEY = 'lx_voicevol';
+let voiceVol = (() => {
+  const v = Number(localStorage.getItem(VOL_KEY));
+  if (!Number.isFinite(v) || localStorage.getItem(VOL_KEY) === null) return 1;
+  return Math.max(0, Math.min(2, v / 100));
+})();
+function applyVoiceVol() {
+  if (el.voiceVolVal) el.voiceVolVal.textContent = Math.round(voiceVol * 100) + '%';
+  if (el.voiceVol) el.voiceVol.value = String(Math.round(voiceVol * 100));
+  try { if (!voiceGraph) remoteAudio.volume = Math.min(1, voiceVol); } catch {}
+  if (voiceGraph) {
+    // 立刻生效一次，别等下一轮 AGC
+    const target = Math.max(0, Math.min(8, voiceGraph.autoGain * voiceVol));
+    voiceGraph.gain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.08);
+  }
+}
 function voiceBoost() {
   if (!voiceWanted || voiceGraph) return;
   try {
@@ -1066,7 +1093,8 @@ function voiceBoost() {
     if (audioCtx.state !== 'running') { audioCtx.resume().catch(() => {}); return; }
     const src = audioCtx.createMediaElementSource(remoteAudio);
     const gain = audioCtx.createGain();
-    gain.gain.value = VOICE_GAIN;
+    const g = { src, gain, limiter: null, meter: null, timer: 0, autoGain: VOICE_GAIN };
+    gain.gain.value = VOICE_GAIN * voiceVol;
     const limiter = audioCtx.createDynamicsCompressor();
     limiter.threshold.value = -8; limiter.knee.value = 6; limiter.ratio.value = 16;
     limiter.attack.value = 0.003; limiter.release.value = 0.25;
@@ -1077,24 +1105,28 @@ function voiceBoost() {
     gain.connect(limiter);
     limiter.connect(audioCtx.destination);
     const buf = new Uint8Array(meter.frequencyBinCount);
-    const timer = setInterval(() => {
+    g.timer = setInterval(() => {
       if (audioCtx.state !== 'running') return;
       meter.getByteTimeDomainData(buf);
       let sum = 0;
       for (let i = 0; i < buf.length; i++) { const x = (buf[i] - 128) / 128; sum += x * x; }
       const rms = Math.sqrt(sum / buf.length);
       if (rms < 0.002) return; // 没人说话，别乱动
-      const want = Math.max(1, Math.min(6, VOICE_TARGET_CPS / rms));
-      const next = gain.gain.value * 0.6 + want * 0.4;
+      // 自动部分收敛到目标电平，再乘用户滑块的倍率（滑块 0 就是静音）
+      const auto = Math.max(1, Math.min(6, VOICE_TARGET_CPS / rms));
+      g.autoGain = g.autoGain * 0.7 + auto * 0.3;
+      const next = g.autoGain * voiceVol;
       gain.gain.setTargetAtTime(next, audioCtx.currentTime, 0.2);
     }, 400);
-    voiceGraph = { src, gain, limiter, meter, timer };
-  } catch (e) { try { remoteAudio.volume = 1; } catch {} }
+    Object.assign(g, { limiter, meter });
+    voiceGraph = g;
+  } catch (e) { try { remoteAudio.volume = Math.min(1, voiceVol); } catch {} }
 }
 document.addEventListener('pointerdown', () => {
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
   voiceBoost();
 }, true);
+applyVoiceVol();   // 把上次拖到的位置恢复出来
 
 const ICE = [
   { urls: 'stun:stun.qq.com:3478' },

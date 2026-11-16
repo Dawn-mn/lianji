@@ -203,6 +203,7 @@ function newRoom(code) {
     chat: [],
     video: null,
     pet: null,   // 小屋桌宠：{hunger, mood, x, at, lastAct, lastBy}
+    music: null, // 一起听：{track, queue, idx, playing, pos, at, by, byName}
     seq: 0,
   };
 }
@@ -222,6 +223,7 @@ function roomSnapshot(room) {
     members: [...room.members.values()].filter((m) => !m.side).map((m) => ({ id: m.id, name: m.name, color: m.color, mic: !!m.mic })),
     chat: room.chat.slice(-60),
     pet: room.pet || null,
+    music: room.music || null,
     serverNow: Date.now(),
   };
 }
@@ -232,6 +234,83 @@ function broadcast(room, msg, exceptId) {
     if (exceptId && m.id === exceptId) continue;
     if (m.ws.readyState === 1) { try { m.ws.send(s); } catch {} }
   }
+}
+
+/* ============================ 一起听（M2） ============================ */
+// B 站封面是 //i0.hdslb.com/... 这种协议相对地址，而且有防盗链，统一走 /img 反代
+function coverProxy(u) {
+  if (!u) return '';
+  if (/^\/img\?u=/.test(u)) return u;
+  const abs = u.startsWith('//') ? 'https:' + u : u;
+  return '/img?u=' + encodeURIComponent(abs);
+}
+
+function normTrack(t) {
+  if (!t || !t.bvid) return null;
+  return {
+    bvid: String(t.bvid),
+    title: String(t.title || '').slice(0, 120),
+    author: String(t.author || t.owner || '').slice(0, 60),
+    cover: coverProxy(t.cover),
+    dur: Number(t.dur || t.duration) || 0,
+    audioUrl: t.audioUrl || '',   // 有就直接用，没有的话服务端补
+  };
+}
+
+// 客户端只发 bvid，直链由服务端补：音频也要过 /stream 反代（B 站要 Referer）
+async function resolveTrackAudio(track) {
+  if (!track || track.audioUrl) return track;
+  const info = await bili.getView({ bvid: track.bvid });
+  if (!track.title) track.title = info.title;
+  if (!track.author) track.author = info.owner;
+  if (!track.cover) track.cover = coverProxy(info.cover);
+  const a = await bili.getAudioStream(info);
+  track.audioUrl = '/stream/' + registerStream(a.urls, 'audio');
+  track.dur = track.dur || Math.round(a.duration || 0);
+  track.qn = a.id;
+  track.kbps = Math.round((a.bandwidth || 0) / 1000);
+  return track;
+}
+
+async function musicCommand(room, client, msg, send) {
+  const now = Date.now();
+  const act = String(msg.act || '').slice(0, 12);
+  let m = room.music;
+  if (!m) m = room.music = { track: null, queue: [], idx: -1, playing: false, pos: 0, at: now, by: null };
+
+  if (act === 'load') {
+    const raw = Array.isArray(msg.queue) && msg.queue.length ? msg.queue : (msg.track ? [msg.track] : []);
+    const queue = raw.map(normTrack).filter(Boolean).slice(0, 100);
+    if (!queue.length) throw new Error('没有要放的歌');
+    m.queue = queue;
+    m.idx = Math.max(0, Math.min(queue.length - 1, Number(msg.idx) || 0));
+    m.track = m.queue[m.idx];
+    m.playing = true;
+    m.pos = 0;
+    m.at = now;
+  } else if (act === 'play') {
+    m.playing = true; m.pos = Math.max(0, Number(msg.pos) || 0); m.at = now;
+  } else if (act === 'pause') {
+    m.playing = false; m.pos = Math.max(0, Number(msg.pos) || 0); m.at = now;
+  } else if (act === 'seek') {
+    m.pos = Math.max(0, Number(msg.pos) || 0); m.at = now;
+  } else if (act === 'next' || act === 'prev' || act === 'end') {
+    if (!m.queue.length) return;
+    const d = act === 'prev' ? -1 : 1;
+    m.idx = (m.idx + d + m.queue.length) % m.queue.length;
+    m.track = m.queue[m.idx];
+    m.playing = true;
+    m.pos = 0;
+    m.at = now;
+  } else {
+    return;
+  }
+
+  await resolveTrackAudio(m.track);
+  m.by = client.id;
+  m.byName = client.name;
+  m.at = Date.now();
+  broadcast(room, { t: 'music', music: m, act, by: client.id, name: client.name });
 }
 
 /* ============================ 封面图反代 ============================ */
@@ -411,6 +490,30 @@ async function handleResolve(req, res, query) {
 
 const visits = []; // 最近来访记录（只看页面/接口，不含 /stream/ 的字节流）
 
+/* 只取音频（一起听用；也可用来单独验证某个 BV 的音频轨） */
+async function handleAudio(req, res, query) {
+  try {
+    const bvid = (query.get('bvid') || '').trim();
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return sendJSON(res, 400, { error: '需要 bvid' });
+    const info = await bili.getView({ bvid });
+    const a = await bili.getAudioStream(info);
+    sendJSON(res, 200, {
+      bvid,
+      title: info.title,
+      author: info.owner,
+      cover: coverProxy(info.cover),
+      dur: Math.round(a.duration || info.duration),
+      qn: a.id,
+      kbps: Math.round((a.bandwidth || 0) / 1000),
+      tiers: a.tiers,
+      audioUrl: '/stream/' + registerStream(a.urls, 'audio'),
+    });
+  } catch (e) {
+    console.error('[audio]', e.message);
+    sendJSON(res, 502, { error: e.message || '取音频失败' });
+  }
+}
+
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const remote = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -423,6 +526,7 @@ const server = http.createServer((req, res) => {
   }
   if (u.pathname === '/api/resolve') return void handleResolve(req, res, u.searchParams);
   if (u.pathname === '/api/search') return void handleSearch(req, res, u.searchParams);
+  if (u.pathname === '/api/audio') return void handleAudio(req, res, u.searchParams);
   if (u.pathname === '/api/login') return void handleLogin(req, res);
   if (u.pathname === '/api/qr') return void handleQrNew(req, res);
   if (u.pathname === '/api/qr/poll') return void handleQrPoll(req, res, u.searchParams);
@@ -540,6 +644,14 @@ wss.on('connection', (ws) => {
       p.lastBy = client.name;
       p.at = Date.now();
       broadcast(room, { t: 'pet', pet: p, act, by: client.name });
+      return;
+    }
+
+    if (t === 'music') {
+      musicCommand(room, client, msg, send).catch((e) => {
+        console.error('[music]', e.message);
+        try { send({ t: 'music-error', error: e.message }); } catch {}
+      });
       return;
     }
 
