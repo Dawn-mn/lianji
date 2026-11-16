@@ -645,6 +645,8 @@
     if (!d) return;
     if (d.__lx === 'tv') { TV.playing = !!d.playing; TV.title = d.title || ''; onRoomVideo(!!d.video); }
     if (d.__lx === 'escape') closeScreen();
+    // 里层点了 ⤡（退出界面但不关机）：缩回电视框，画面声音继续
+    if (d.__lx === 'shrink') closeScreen();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeScreen(); });
   addEventListener('resize', () => { if (tvScreen.classList.contains('on') && !TV.full) placeCompact(); });

@@ -24,6 +24,7 @@ const el = {
   linkModal: $('#linkModal'), linkList: $('#linkList'), linkHint: $('#linkHint'), btnCloseLink: $('#btnCloseLink'),
   btnHut: $('#btnHut'),
   embedTools: $('#embedTools'), btnPower: $('#btnPower'), btnChatToggle: $('#btnChatToggle'),
+  btnShrink: $('#btnShrink'),
 };
 
 const S = {
@@ -781,6 +782,13 @@ if (el.btnPower) {
   };
 }
 if (el.btnChatToggle) el.btnChatToggle.onclick = () => setChatDrawer(!document.body.classList.contains('side-open'));
+if (el.btnShrink) {
+  // ⤡ = "退出界面但别关机"：让外层把小屋里的电视放大态收回去，画面和声音继续
+  el.btnShrink.onclick = () => {
+    if (IS_EMBED) { try { parent.postMessage({ __lx: 'shrink' }, '*'); } catch {} }
+    else toggleFull(); // 独立开放映厅时没得缩，当全屏键用
+  };
+}
 if (IS_EMBED) {
   // 外层（小屋）说"放大/缩小"时，只切抽屉；放大本身由外层改 iframe 的尺寸来做
   window.addEventListener('message', (e) => {
@@ -1043,6 +1051,51 @@ const remoteAudio = document.createElement('audio');
 remoteAudio.autoplay = true;
 document.body.appendChild(remoteAudio);
 
+/* 收到的语音比 B 站视频轻一大截：视频是"压过响度"的成品，麦克风是原始电平。
+   所以对方的声音先过一遍增益再进扬声器，并用一个自动增益把电平拉到固定目标
+   （说话小的手机也能听清，说话大的不会盖过视频），峰值再用压缩器兜住防爆音。
+   注意：AudioContext 没被用户手势解锁时不要挂图（挂了会直接没声），
+   先让元素原样播，等下一次点击再挂上。 */
+const VOICE_GAIN = 2.8;          // 起始增益（≈ +9dB）
+const VOICE_TARGET_CPS = 0.12;   // 想把对方声音控制在的电平（≈ -18dBFS）
+let voiceGraph = null, voiceWanted = false;
+function voiceBoost() {
+  if (!voiceWanted || voiceGraph) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state !== 'running') { audioCtx.resume().catch(() => {}); return; }
+    const src = audioCtx.createMediaElementSource(remoteAudio);
+    const gain = audioCtx.createGain();
+    gain.gain.value = VOICE_GAIN;
+    const limiter = audioCtx.createDynamicsCompressor();
+    limiter.threshold.value = -8; limiter.knee.value = 6; limiter.ratio.value = 16;
+    limiter.attack.value = 0.003; limiter.release.value = 0.25;
+    const meter = audioCtx.createAnalyser();
+    meter.fftSize = 512;
+    src.connect(meter);        // 量"增益前"的电平，才不会被自己调大调小绕成回授
+    src.connect(gain);
+    gain.connect(limiter);
+    limiter.connect(audioCtx.destination);
+    const buf = new Uint8Array(meter.frequencyBinCount);
+    const timer = setInterval(() => {
+      if (audioCtx.state !== 'running') return;
+      meter.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) { const x = (buf[i] - 128) / 128; sum += x * x; }
+      const rms = Math.sqrt(sum / buf.length);
+      if (rms < 0.002) return; // 没人说话，别乱动
+      const want = Math.max(1, Math.min(6, VOICE_TARGET_CPS / rms));
+      const next = gain.gain.value * 0.6 + want * 0.4;
+      gain.gain.setTargetAtTime(next, audioCtx.currentTime, 0.2);
+    }, 400);
+    voiceGraph = { src, gain, limiter, meter, timer };
+  } catch (e) { try { remoteAudio.volume = 1; } catch {} }
+}
+document.addEventListener('pointerdown', () => {
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  voiceBoost();
+}, true);
+
 const ICE = [
   { urls: 'stun:stun.qq.com:3478' },
   { urls: 'stun:stun.miwifi.com:3478' },
@@ -1065,6 +1118,8 @@ function ensurePc(peer) {
   if (micStream) for (const tr of micStream.getTracks()) pc.addTrack(tr, micStream);
   pc.ontrack = (ev) => {
     remoteAudio.srcObject = ev.streams[0];
+    voiceWanted = true;
+    voiceBoost();
     remoteAudio.play().catch(() => {});
     setVoiceUI('已连接', true);
   };
@@ -1186,6 +1241,15 @@ window.__lxExt = {
   send(obj) { send(obj); },
   get me() { return S.me; },
   get video() { return S.video; },
+  // 调试用：语音增益挂没挂上、现在多大
+  get voice() {
+    return {
+      wanted: voiceWanted,
+      attached: !!voiceGraph,
+      gain: voiceGraph ? Math.round(voiceGraph.gain.gain.value * 100) / 100 : 0,
+      ctx: audioCtx ? audioCtx.state : 'none',
+    };
+  },
   closeVideo() { closeVideo(); },
 };
 

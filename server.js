@@ -372,6 +372,9 @@ async function handleResolve(req, res, query) {
       const real = await bili.resolveShort(input.startsWith('http') ? input : 'https://' + input);
       parsed = bili.parseInput(real);
     }
+    // 也认显式的 &p=2（客户端拼链接时两种写法都可能出现）
+    const pParam = Number(query.get('p') || 0) || 0;
+    if (pParam) parsed.page = pParam;
     if (parsed.ep) info = await bili.getBangumi(parsed.ep);
     else info = await bili.getView(parsed);
 

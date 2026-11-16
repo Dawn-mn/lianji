@@ -71,7 +71,15 @@ body{
 /* embed=1：藏掉自己的顶栏/底栏，侧栏变右侧抽屉；放大缩小由外层改 iframe 尺寸 */
 .embed-tools{display:none}
 body.embed{background:#000}
-body.embed .topbar, body.embed .under{display:none}
+body.embed .topbar{display:none}
+/* 分P 在全屏里也要能点：底栏只留"分P"那一排，浮在控制条上方（之前整个 .under 被藏掉，
+   多集视频就换不了集） */
+body.embed .under{position:fixed; left:12px; right:12px; bottom:74px; z-index:66; margin:0;
+  display:flex; align-items:flex-end; gap:10px; pointer-events:none}
+body.embed .under .chips{pointer-events:auto; flex:1 1 auto; min-width:0; flex-wrap:wrap;
+  gap:6px; max-height:84px; overflow-y:auto; overflow-x:hidden; padding:2px}
+body.embed .under .under-right{display:none}
+body.mini .under{display:none !important}
 body.embed #app{grid-template-columns:1fr}
 body.embed .stage-wrap{padding:0; gap:0}
 body.embed .stage{border-radius:0}
