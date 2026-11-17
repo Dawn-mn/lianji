@@ -12,10 +12,12 @@ body{
   color:var(--txt); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   overflow:hidden;
 }
-#app{display:grid; grid-template-columns:1fr 342px; height:100vh}
+/* grid-template-rows:minmax(0,1fr) 是必须的：默认隐式行是 auto，竖屏视频（9:16）会把整行撑高，
+   舞台跟着长到 1568px 高，下半截被视口切掉 —— 这就是"竖屏视频下半部分被挤出去"的根因 */
+#app{display:grid; grid-template-columns:1fr 342px; grid-template-rows:minmax(0,1fr); height:100vh; overflow:hidden}
 
 /* ---------- 放映区 ---------- */
-.stage-wrap{display:flex; flex-direction:column; min-width:0; padding:14px 16px 12px}
+.stage-wrap{display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; padding:14px 16px 12px}
 .topbar{display:flex; align-items:center; gap:14px; height:38px; margin-bottom:10px}
 .brand{font-size:15px; font-weight:700; letter-spacing:.5px; color:#fff; opacity:.92; white-space:nowrap}
 .brand span{background:linear-gradient(90deg,#ff8fb1,#ff6b9d); -webkit-background-clip:text; background-clip:text; color:transparent}
@@ -35,9 +37,10 @@ body{
 .pill.warn{color:#ffd479; border-color:#4a3f24; background:#241f12}
 .pill.bad{color:#ff9b9b; border-color:#4a2626; background:#241414}
 
-.stage{position:relative; flex:1; min-height:0; background:#000; border-radius:14px; overflow:hidden;
+.stage{position:relative; flex:1 1 0; min-height:0; background:#000; border-radius:14px; overflow:hidden;
   box-shadow:0 24px 60px -30px #000, 0 0 0 1px #ffffff0d}
-.stage video{width:100%; height:100%; object-fit:contain; display:block; background:#000}
+/* video 用绝对定位：它一旦参与布局，竖屏视频就会按宽度撑出超高，把舞台顶大 */
+.stage video{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; background:#000}
 .stage audio{display:none}
 .stage.idle video{opacity:0}
 

@@ -25,7 +25,7 @@ const el = {
   linkModal: $('#linkModal'), linkList: $('#linkList'), linkHint: $('#linkHint'), btnCloseLink: $('#btnCloseLink'),
   btnHut: $('#btnHut'),
   embedTools: $('#embedTools'), btnPower: $('#btnPower'), btnChatToggle: $('#btnChatToggle'),
-  btnShrink: $('#btnShrink'),
+  btnShrink: $('#btnShrink'), btnLoginEmbed: $('#btnLoginEmbed'),
 };
 
 const S = {
@@ -297,6 +297,8 @@ async function doSearch(kw) {
   el.btnSearchClear.hidden = false;
   const seq = ++searchSeq;
   el.searchPanel.hidden = false;
+  // 内嵌在全屏里时，搜索结果面板在右侧抽屉里；不把抽屉打开，用户会以为"搜索没反应"
+  if (IS_EMBED) setChatDrawer(true);
   el.searchPanel.innerHTML = '<div class="res-empty">搜索中…</div>';
   try {
     const r = await fetch(`/api/search?q=${encodeURIComponent(kw)}`);
@@ -377,21 +379,30 @@ function openLogin() {
 /* --------- 扫码登录：二维码由服务器生成，Cookie 也是服务器自己去拿 --------- */
 let qrKey = '';
 let qrTimer = 0;
+let qrWaits = 0;
 
 function stopQr() {
   clearTimeout(qrTimer);
   qrTimer = 0;
 }
 
+function fetchJson(url, ms = 8000) {
+  // 没有超时的 fetch 在网络半死不活时会一直挂着，轮询就"没反应"了
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(timer));
+}
+
 async function startQr() {
   stopQr();
   qrKey = '';
+  qrWaits = 0;
   if (!el.qrBox) return;
   el.qrBox.classList.remove('dead');
   el.qrBox.innerHTML = '<div class="muted">正在取二维码…</div>';
   el.qrState.textContent = '';
   try {
-    const r = await fetch('/api/qr');
+    const r = await fetchJson('/api/qr');
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || '取二维码失败');
     if (!el.loginModal.hidden) {
@@ -411,7 +422,7 @@ function pollQr() {
   qrTimer = setTimeout(async () => {
     if (!qrKey || el.loginModal.hidden) return;
     try {
-      const r = await fetch('/api/qr/poll?key=' + encodeURIComponent(qrKey));
+      const r = await fetchJson('/api/qr/poll?key=' + encodeURIComponent(qrKey));
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || '查询失败');
       if (d.status === 'ok') {
@@ -429,10 +440,18 @@ function pollQr() {
         el.qrState.textContent = '二维码过期了，点「换一张」';
         el.qrBox.classList.add('dead');
         return;
-      } else el.qrState.textContent = '等待扫码…';
+      } else {
+        qrWaits += 1;
+        el.qrState.textContent = qrWaits > 20
+          ? '还在等…手机确认后这里会自动变；一直不变就点「换一张」重扫'
+          : '等待扫码…';
+      }
       pollQr();
     } catch (e) {
-      el.qrState.textContent = e.message || '查询失败';
+      const msg = e.message || '查询失败';
+      el.qrState.textContent = msg;
+      // 这类错误重试也没用（B 站没给 Cookie），停下来说清楚，让用户换条路登录
+      if (/SESSDATA/.test(msg)) { el.qrBox.classList.add('dead'); return; }
       pollQr();  // 网络抖一下就继续，别急着放弃
     }
   }, 2000);
@@ -783,6 +802,8 @@ if (el.btnPower) {
   };
 }
 if (el.btnChatToggle) el.btnChatToggle.onclick = () => setChatDrawer(!document.body.classList.contains('side-open'));
+// 内嵌时顶栏被藏了（body.embed .topbar{display:none}），登录入口会跟着消失，所以单独给一个圆钮
+if (el.btnLoginEmbed) el.btnLoginEmbed.onclick = openLogin;
 if (el.btnShrink) {
   // ⤡ = "退出界面但别关机"：让外层把小屋里的电视放大态收回去，画面和声音继续
   el.btnShrink.onclick = () => {

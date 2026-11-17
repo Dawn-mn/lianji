@@ -250,6 +250,20 @@
   .lp-item .t{flex:1; min-width:0}
   .lp-item .t b{display:block; font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .lp-item .t span{font-size:10.5px; color:var(--dim)}
+  /* 搜索结果右侧的"加到下一首" */
+  .lp-item .lp-add{flex:none; width:28px; height:28px; border-radius:9px; border:1px solid #f3d6e2;
+    background:#fff; color:#c2185b; font-size:16px; line-height:1; cursor:pointer; display:grid; place-items:center}
+  .lp-item .lp-add:hover{background:#ffe9f1; border-color:#f0b3cc}
+  /* 歌单行：序号 + 标题 + 删除，可拖动排序 */
+  .np-queue .q{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:9px; cursor:pointer; font-size:12px}
+  .np-queue .q .q-n{flex:none; width:18px; color:var(--dim); font-variant-numeric:tabular-nums; text-align:right}
+  .np-queue .q .q-t{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .np-queue .q .q-del{flex:none; width:22px; height:22px; border:0; border-radius:7px; background:transparent;
+    color:#c98; font-size:11px; cursor:pointer; opacity:0; transition:opacity .15s}
+  .np-queue .q:hover .q-del{opacity:1}
+  .np-queue .q .q-del:hover{background:#ffe0e8; color:#c2185b}
+  .np-queue .q.dragging{opacity:.45}
+  .np-queue .q.drop-target{outline:2px dashed #f29ab7; outline-offset:-2px}
   .lp-empty{font-size:11.5px; color:var(--dim); padding:8px 2px; line-height:1.5}
 
   .np{position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center;
@@ -1035,7 +1049,9 @@
     npBox.classList.toggle('playing', !!MU.playing && !!t);
     npEl.disc.innerHTML = t && t.cover ? `<img src="${t.cover}" alt="">` : '';
     npEl.queue.innerHTML = (MU.queue || []).map((it, i) =>
-      `<div class="q${i === MU.idx ? ' on' : ''}" data-i="${i}">${i + 1}. ${escapeHtml(it.title || '')}</div>`).join('');
+      `<div class="q${i === MU.idx ? ' on' : ''}" data-i="${i}" draggable="true" title="拖动可以排序">`
+      + `<span class="q-n">${i + 1}</span><span class="q-t">${escapeHtml(it.title || '')}</span>`
+      + `<button class="q-del" title="从歌单移除">✕</button></div>`).join('');
     updateProgress();
   }
   function updateProgress() {
@@ -1063,9 +1079,49 @@
     seekTo(Number(npEl.range.value) / 1000 * dur);
   });
   npEl.queue.addEventListener('click', (e) => {
+    if (e.target.closest('.q-del')) return;   // 删除按钮自己处理
     const n = e.target.closest('.q');
     if (!n) return;
     musicCmd('load', { queue: MU.queue, idx: Number(n.dataset.i) });
+  });
+  // 从歌单里删一首
+  npEl.queue.addEventListener('click', (e) => {
+    const d = e.target.closest('.q-del');
+    if (!d) return;
+    const n = d.closest('.q');
+    musicCmd('queue-del', { idx: Number(n.dataset.i) });
+  });
+  // 拖动排序（桌面端）：从第 A 首拖到第 B 首的位置
+  let dragFrom = -1;
+  npEl.queue.addEventListener('dragstart', (e) => {
+    const n = e.target.closest('.q');
+    if (!n) return;
+    dragFrom = Number(n.dataset.i);
+    n.classList.add('dragging');
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); } catch { /* 忽略 */ }
+  });
+  npEl.queue.addEventListener('dragend', (e) => {
+    const n = e.target.closest('.q');
+    if (n) n.classList.remove('dragging');
+    dragFrom = -1;
+  });
+  npEl.queue.addEventListener('dragover', (e) => {
+    if (dragFrom < 0) return;
+    e.preventDefault();
+    const n = e.target.closest('.q');
+    if (n) n.classList.add('drop-target');
+  });
+  npEl.queue.addEventListener('dragleave', (e) => {
+    const n = e.target.closest('.q');
+    if (n) n.classList.remove('drop-target');
+  });
+  npEl.queue.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const n = e.target.closest('.q');
+    document.querySelectorAll('.np-queue .q').forEach((x) => x.classList.remove('drop-target'));
+    if (!n || dragFrom < 0) return;
+    const to = Number(n.dataset.i);
+    if (to !== dragFrom) musicCmd('queue-move', { from: dragFrom, to });
   });
 
   /* 搜歌 → 点结果就放（整页结果就是歌单） */
@@ -1085,7 +1141,8 @@
       lpList._items = r.items;
       lpList.innerHTML = r.items.map((it, i) =>
         `<div class="lp-item" data-i="${i}"><img src="${it.cover}" alt="">`
-        + `<div class="t"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.author)} · ${escapeHtml(it.duration)} · ${escapeHtml(it.play)}</span></div></div>`).join('');
+        + `<div class="t"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.author)} · ${escapeHtml(it.duration)} · ${escapeHtml(it.play)}</span></div>`
+        + `<button class="lp-add" title="添加到下一首">＋</button></div>`).join('');
     } catch (err) {
       lpList.innerHTML = '<div class="lp-empty">搜索失败：' + escapeHtml(err.message) + '</div>';
     }
@@ -1093,7 +1150,14 @@
   lpList.addEventListener('click', (e) => {
     const n = e.target.closest('.lp-item');
     if (!n || !lpList._items) return;
-    const queue = lpList._items.map((it) => ({ bvid: it.bvid, title: it.title, author: it.author, cover: it.cover }));
+    const it = lpList._items[Number(n.dataset.i)];
+    // ＋：加到"下一首"（插在当前播放位置之后），不打断正在放的这首
+    if (e.target.closest('.lp-add')) {
+      musicCmd('queue-add', { track: { bvid: it.bvid, title: it.title, author: it.author, cover: it.cover } });
+      showBubble('已加到下一首：' + (it.title || '').slice(0, 12));
+      return;
+    }
+    const queue = lpList._items.map((x) => ({ bvid: x.bvid, title: x.title, author: x.author, cover: x.cover }));
     musicCmd('load', { queue, idx: Number(n.dataset.i) });
     listenPanel.hidden = true;
   });

@@ -426,6 +426,37 @@ async function musicCommand(room, client, msg, send) {
     m.playing = true;
     m.pos = 0;
     m.at = now;
+  } else if (act === 'queue-add') {
+    // 「添加到下一首」：插在当前歌后面，不打断正在放的这首
+    const t = normTrack(msg.track);
+    if (!t) throw new Error('这首歌加不进队列');
+    const at = Math.max(0, Math.min(m.queue.length, m.idx + 1));
+    m.queue.splice(at, 0, t);
+    m.queue = m.queue.slice(0, 100);
+    if (m.idx < 0) { m.idx = 0; m.track = m.queue[0]; m.pos = 0; m.at = now; m.playing = true; }
+  } else if (act === 'queue-move') {
+    // 拖动排序：把 from 挪到 to（都是当前队列下标）
+    const from = Number(msg.from);
+    const to = Number(msg.to);
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return;
+    if (from < 0 || from >= m.queue.length || to < 0 || to >= m.queue.length || from === to) return;
+    const [item] = m.queue.splice(from, 1);
+    m.queue.splice(to, 0, item);
+    if (from === m.idx) m.idx = to;
+    else if (from < m.idx && to >= m.idx) m.idx -= 1;
+    else if (from > m.idx && to <= m.idx) m.idx += 1;
+    m.track = m.queue[m.idx] || null;
+  } else if (act === 'queue-del') {
+    const i = Number(msg.idx);
+    if (!Number.isInteger(i) || i < 0 || i >= m.queue.length || m.queue.length <= 1) return;
+    m.queue.splice(i, 1);
+    if (i < m.idx) m.idx -= 1;
+    else if (i === m.idx) {
+      m.idx = Math.min(m.idx, m.queue.length - 1);
+      m.track = m.queue[m.idx];
+      m.pos = 0;
+      m.at = now;
+    }
   } else if (act === 'play') {
     m.playing = true; m.pos = Math.max(0, Number(msg.pos) || 0); m.at = now;
   } else if (act === 'pause') {
@@ -537,6 +568,8 @@ async function handleQrPoll(req, res, query) {
   const key = query.get('key') || '';
   try {
     const r = await bili.qrPoll(key);
+    // 只记状态变化，避免每 2 秒刷一行日志
+    if (r.status !== 'waiting') console.log(`[qr] ${r.status}${r.note ? ' · ' + r.note : ''}`);
     if (r.status !== 'ok') return sendJSON(res, 200, { status: r.status, note: r.note || '' });
     // 扫到了：Cookie 由服务器直接落盘，浏览器一个字都不用粘
     const info = await bili.setCookie(r.cookie);
