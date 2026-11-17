@@ -973,7 +973,31 @@
       audio.pause();
     }
   }
-  setInterval(() => musicSync(false), 1000);
+  /* 卡死看门狗：显示在播、但进度连续 4 秒没动，就重连一次源。
+     为什么需要它：音频卡住时 currentTime 是冻住的，但没有 pause 事件，
+     光靠"状态对账"会一直以为在播（表现就是进度条不动、唱片还在转）。 */
+  let stallTicks = 0;
+  let lastCt = -1;
+  let lastRecover = 0;
+  setInterval(() => {
+    musicSync(false);
+    if (!MU.track || !MU.playing) { stallTicks = 0; return; }
+    const ct = audio.currentTime || 0;
+    if (Math.abs(ct - lastCt) < 0.05) stallTicks += 1; else stallTicks = 0;
+    lastCt = ct;
+    if (stallTicks >= 4 && Date.now() - lastRecover > 20000) {
+      lastRecover = Date.now();
+      stallTicks = 0;
+      const want = musicExpect();
+      showBubble('这条音源卡住了，正在重连…');
+      const onMeta = () => {
+        try { audio.currentTime = want; } catch {}
+        if (MU.playing) audio.play().catch(() => {});
+      };
+      audio.addEventListener('loadedmetadata', onMeta, { once: true });
+      try { audio.load(); } catch {}
+    }
+  }, 1000);
 
   function musicCmd(act, extra) { send(Object.assign({ t: 'music', act, by: myName }, extra || {})); }
 

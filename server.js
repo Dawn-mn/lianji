@@ -24,11 +24,17 @@ const PUBLIC = path.join(__dirname, 'public');
 
 /* ============================ 取流地址登记 ============================ */
 const STREAM_TTL = 100 * 60 * 1000;
-const streams = new Map(); // id -> { urls:[], kind, at }
+const streams = new Map(); // id -> { urls:[], file, kind, at }
 
 function registerStream(urls, kind) {
   const id = crypto.randomBytes(9).toString('hex');
   streams.set(id, { urls: urls.filter(Boolean), kind, at: Date.now() });
+  return id;
+}
+// 本地文件也能登记成一条流：音频只有几 MB，整份拉到磁盘再播，比追着 CDN 要数据稳得多
+function registerFileStream(file, kind) {
+  const id = crypto.randomBytes(9).toString('hex');
+  streams.set(id, { file, kind, at: Date.now() });
   return id;
 }
 setInterval(() => {
@@ -129,6 +135,7 @@ function escapeHtml(s) {
 function proxyStream(req, res, id) {
   const rec = streams.get(id);
   if (!rec) return sendJSON(res, 404, { error: '取流地址已过期，请重新载入视频' });
+  if (rec.file) return serveLocalMedia(req, res, rec.file);
 
   const range = req.headers.range;
   let attempt = 0;
@@ -166,6 +173,18 @@ function proxyStream(req, res, id) {
           },
         },
         (upRes) => {
+          // 416 = 你要的字节超出文件末尾。这是**正常语义**，必须原样转给浏览器，
+          // 不能当成"上游失败"去换地址（换完还是 416），更不能回 502 —— 播放器收到 502 会直接停住。
+          if (upRes.statusCode === 416) {
+            upRes.resume();
+            if (finished) return;
+            finished = true;
+            if (res.headersSent) return res.end();
+            const h = { 'Accept-Ranges': 'bytes' };
+            if (upRes.headers['content-range']) h['Content-Range'] = upRes.headers['content-range'];
+            res.writeHead(416, h);
+            return res.end();
+          }
           if (upRes.statusCode >= 400) { upRes.resume(); return next(); }
           if (res.headersSent) { upRes.resume(); return; }
           const h = {
@@ -189,6 +208,120 @@ function proxyStream(req, res, id) {
     } catch (e) { next(); }
   };
   next();
+}
+
+/* ---------------- 本地文件流（音频缓存走这里） ---------------- */
+function serveLocalMedia(req, res, file) {
+  fs.stat(file, (err, st) => {
+    if (err) return sendJSON(res, 404, { error: '缓存的音频不在了，重新载入一次' });
+    const total = st.size;
+    const base = {
+      'Content-Type': 'audio/mp4',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=86400',
+      'Access-Control-Allow-Origin': '*',
+    };
+    const range = req.headers.range;
+    if (!range) {
+      res.writeHead(200, Object.assign({ 'Content-Length': total }, base));
+      return fs.createReadStream(file).pipe(res);
+    }
+    const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
+    let start = m[1] ? Number(m[1]) : 0;
+    let end = m[2] ? Number(m[2]) : total - 1;
+    if (!Number.isFinite(start) || start < 0) start = 0;
+    if (!Number.isFinite(end) || end > total - 1) end = total - 1;
+    if (start > end || start >= total) {
+      res.writeHead(416, { 'Content-Range': 'bytes */' + total, 'Accept-Ranges': 'bytes' });
+      return res.end();
+    }
+    res.writeHead(206, Object.assign({
+      'Content-Length': end - start + 1,
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+    }, base));
+    fs.createReadStream(file, { start, end }).pipe(res);
+  });
+}
+
+/* ---------------- 音频缓存 ----------------
+   一首歌的音频轨只有 3–4MB（实测 3,166,248 字节 / 231 秒 / 110kbps）。
+   整份拉到本地之后：拖动、预读、两个人重复听，全都不再碰 CDN；
+   CDN 偶尔断流/末尾截断也就影响不到播放了。 */
+const CACHE_DIR = path.join(__dirname, 'cache', 'audio');
+const CACHE_MAX = 300 * 1024 * 1024;
+
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+function downloadToBuffer(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const mod = u.protocol === 'http:' ? http : https;
+    const req = mod.request({
+      protocol: u.protocol, hostname: u.hostname, port: u.port || undefined,
+      path: u.pathname + u.search, method: 'GET',
+      headers: { 'User-Agent': bili.UA, Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com', Accept: '*/*' },
+    }, (res) => {
+      if (res.statusCode >= 400) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function cacheAudioFile(bvid, urls) {
+  await fs.promises.mkdir(CACHE_DIR, { recursive: true });
+  const dest = path.join(CACHE_DIR, String(bvid).replace(/[^A-Za-z0-9]/g, '') + '.m4s');
+  try {
+    const st = await fs.promises.stat(dest);
+    if (st.size > 1024) { const now = new Date(); await fs.promises.utimes(dest, now, now); return dest; }
+  } catch {}
+  const tmp = dest + '.part';
+  for (const u of urls || []) {
+    try {
+      const buf = await downloadToBuffer(u, 45000);
+      if (!buf || buf.length < 1024) continue;
+      await fs.promises.writeFile(tmp, buf);
+      await fs.promises.rename(tmp, dest);
+      pruneAudioCache().catch(() => {});
+      console.log('[cache] 音频已存本地', path.basename(dest), buf.length, '字节');
+      return dest;
+    } catch (e) {
+      console.error('[cache] 下载失败', bvid, e.message);
+    }
+  }
+  try { await fs.promises.unlink(tmp); } catch {}
+  return null;
+}
+
+async function pruneAudioCache() {
+  const names = await fs.promises.readdir(CACHE_DIR).catch(() => []);
+  const list = [];
+  let total = 0;
+  for (const n of names) {
+    const p = path.join(CACHE_DIR, n);
+    try {
+      const st = await fs.promises.stat(p);
+      if (!st.isFile()) continue;
+      list.push({ p, size: st.size, at: st.atimeMs });
+      total += st.size;
+    } catch {}
+  }
+  if (total <= CACHE_MAX) return;
+  list.sort((a, b) => a.at - b.at);
+  for (const f of list) {
+    if (total <= CACHE_MAX) break;
+    try { await fs.promises.unlink(f.p); total -= f.size; } catch {}
+  }
 }
 
 /* ============================ 房间 ============================ */
@@ -265,7 +398,12 @@ async function resolveTrackAudio(track) {
   if (!track.author) track.author = info.owner;
   if (!track.cover) track.cover = coverProxy(info.cover);
   const a = await bili.getAudioStream(info);
-  track.audioUrl = '/stream/' + registerStream(a.urls, 'audio');
+  // 先把整份音频拉到本地再播：CDN 偶尔会断流（尤其是歌的末尾），本地文件不会。
+  // 最多等 6 秒，超了就先用 CDN 直连，后台继续下载，下次就是本地的了。
+  const cached = await withTimeout(cacheAudioFile(track.bvid, a.urls), 6000).catch(() => null);
+  track.audioUrl = cached
+    ? '/stream/' + registerFileStream(cached, 'audio')
+    : '/stream/' + registerStream(a.urls, 'audio');
   track.dur = track.dur || Math.round(a.duration || 0);
   track.qn = a.id;
   track.kbps = Math.round((a.bandwidth || 0) / 1000);
@@ -497,6 +635,8 @@ async function handleAudio(req, res, query) {
     if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return sendJSON(res, 400, { error: '需要 bvid' });
     const info = await bili.getView({ bvid });
     const a = await bili.getAudioStream(info);
+    // 和 resolveTrackAudio 走同一条缓存路径，别让 /api/audio 绕过去
+    const cached = await withTimeout(cacheAudioFile(bvid, a.urls), 6000).catch(() => null);
     sendJSON(res, 200, {
       bvid,
       title: info.title,
@@ -506,7 +646,10 @@ async function handleAudio(req, res, query) {
       qn: a.id,
       kbps: Math.round((a.bandwidth || 0) / 1000),
       tiers: a.tiers,
-      audioUrl: '/stream/' + registerStream(a.urls, 'audio'),
+      cached: !!cached,
+      audioUrl: cached
+        ? '/stream/' + registerFileStream(cached, 'audio')
+        : '/stream/' + registerStream(a.urls, 'audio'),
     });
   } catch (e) {
     console.error('[audio]', e.message);

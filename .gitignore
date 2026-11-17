@@ -14,4 +14,7 @@ cookies.txt
 Thumbs.db
 desktop.ini
 
+# 音频缓存：每个文件几 MB，可以随时重新下回来，不进版本库
+cache/
+
 tmp-*
