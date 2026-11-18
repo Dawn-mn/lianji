@@ -23,7 +23,7 @@ const el = {
   btnLogin: $('#btnLogin'), loginModal: $('#loginModal'), loginStatus: $('#loginStatus'),
   cookieInput: $('#cookieInput'), btnCookie: $('#btnCookie'), btnCloseLogin: $('#btnCloseLogin'),
   btnLogout: $('#btnLogout'),
-  qrBox: $('#qrBox'), qrState: $('#qrState'), btnQrRefresh: $('#btnQrRefresh'),
+  qrBox: $('#qrBox'), qrState: $('#qrState'), qrTime: $('#qrTime'), btnQrRefresh: $('#btnQrRefresh'),
   linkModal: $('#linkModal'), linkList: $('#linkList'), linkHint: $('#linkHint'), btnCloseLink: $('#btnCloseLink'),
   btnHut: $('#btnHut'),
   embedTools: $('#embedTools'), btnPower: $('#btnPower'), btnChatToggle: $('#btnChatToggle'),
@@ -382,10 +382,14 @@ function openLogin() {
 let qrKey = '';
 let qrTimer = 0;
 let qrWaits = 0;
+let qrDeadline = 0;
+let qrTick = 0;
 
 function stopQr() {
   clearTimeout(qrTimer);
+  clearInterval(qrTick);
   qrTimer = 0;
+  qrTick = 0;
 }
 
 function fetchJson(url, ms = 8000) {
@@ -399,6 +403,7 @@ async function startQr() {
   stopQr();
   qrKey = '';
   qrWaits = 0;
+  qrDeadline = 0;
   if (!el.qrBox) return;
   el.qrBox.classList.remove('dead');
   el.qrBox.innerHTML = '<div class="muted">正在取二维码…</div>';
@@ -410,13 +415,27 @@ async function startQr() {
     if (!el.loginModal.hidden) {
       el.qrBox.innerHTML = d.svg;   // 服务端直接给 SVG，不依赖任何图床
       qrKey = d.key;
+      qrDeadline = Date.now() + (Number(d.expires) || 180) * 1000;
       el.qrState.textContent = '等待扫码…';
+      tickQrTime();
+      clearInterval(qrTick);
+      qrTick = setInterval(tickQrTime, 1000);
       pollQr();
     }
   } catch (e) {
     el.qrBox.innerHTML = '<div class="muted">二维码没取到<br>点下面"换一张"重试</div>';
     el.qrState.textContent = e.message || '';
   }
+}
+
+// 剩余时间倒计时：让人知道"还没过期"，而不是干等以为卡了
+function tickQrTime() {
+  if (!el.qrTime) return;
+  if (!qrDeadline) { el.qrTime.textContent = ''; return; }
+  const left = Math.max(0, Math.round((qrDeadline - Date.now()) / 1000));
+  el.qrTime.textContent = left > 0
+    ? `二维码还剩 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 有效`
+    : '二维码已过期';
 }
 
 function pollQr() {
@@ -437,10 +456,13 @@ function pollQr() {
         toast(`登录成功：${(d.user && d.user.name) || '已登录'} · 画质里已经出现 1080P 了`, 4000);
         return;
       }
-      if (d.status === 'scanned') el.qrState.textContent = '已扫码，去手机上点「确认登录」';
-      else if (d.status === 'expired') {
+      if (d.status === 'scanned') {
+        el.qrState.textContent = '已扫码 ✓ 在手机上点「确认登录」';
+      } else if (d.status === 'expired') {
         el.qrState.textContent = '二维码过期了，点「换一张」';
+        if (el.qrTime) el.qrTime.textContent = '二维码已过期';
         el.qrBox.classList.add('dead');
+        clearInterval(qrTick);
         return;
       } else {
         qrWaits += 1;

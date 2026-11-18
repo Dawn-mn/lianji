@@ -607,10 +607,18 @@ async function handleQrPoll(req, res, query) {
     if (r.status !== 'waiting') console.log(`[qr] ${r.status}${r.note ? ' · ' + r.note : ''}`);
     if (r.status !== 'ok') return sendJSON(res, 200, { status: r.status, note: r.note || '' });
     // 扫到了：Cookie 由服务器直接落盘，浏览器一个字都不用粘
-    const info = await bili.setCookie(r.cookie);
+    console.log('[qr] 收到登录 Cookie，长度', (r.cookie || '').length, '，开始校验…');
+    let info;
+    try {
+      info = await bili.setCookie(r.cookie);
+    } catch (e1) {
+      // 刚拿到的 Cookie 有时校验会抽风（B 站 nav 接口抖动），再试一次再判死
+      info = await bili.setCookie(r.cookie).catch(() => { throw e1; });
+    }
     console.log(`[login] 扫码登录成功：${info.name}（Lv${info.level}）`);
     sendJSON(res, 200, { status: 'ok', user: info });
   } catch (e) {
+    console.error('[qr] 失败：', e.message);
     const bad = /二维码无效|刷新/.test(e.message || '');
     sendJSON(res, bad ? 400 : 502, { error: e.message || '查询失败' });
   }

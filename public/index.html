@@ -136,37 +136,43 @@
     <p class="muted">不登录多数视频能看 720P，有些直接给 1080P。登录后稳定 1080P / 4K，搜索也不容易被风控。</p>
 
     <div class="way qr-way">
-      <div class="way-h"><b>方式一</b>：扫码登录（最省事，不用碰开发者工具）</div>
+      <div class="way-h"><b>方式一（推荐）</b>：扫码登录 —— 不用碰开发者工具、不用找 Application</div>
       <div class="qr-wrap">
         <div class="qr-box" id="qrBox"><div class="muted">正在取二维码…</div></div>
         <div class="qr-side">
-          <p class="muted">用 <b>手机 B 站 App</b> 扫这个码，然后点确认。</p>
+          <p class="muted">用 <b>手机 B 站 App</b>（不是微信、不是浏览器）扫左边的码，然后在手机上点「确认登录」。</p>
           <p class="muted" id="qrState">等待扫码…</p>
+          <p class="muted" id="qrTime">二维码 3 分钟内有效</p>
           <button class="ghost" id="btnQrRefresh">换一张</button>
         </div>
       </div>
     </div>
 
     <div class="way">
-      <div class="way-h"><b>方式二</b>：粘贴 SESSDATA</div>
-      <p class="muted">
-        为什么不能用 <code>document.cookie</code>？因为 <b>SESSDATA 是 HttpOnly cookie</b> —— 它只会在每次请求时自动附带，<b>网页里的 JS 读不到</b>，所以控制台里 <code>copy(document.cookie)</code> 拿出来的那一串里没有它。
-      </p>
-      <ol class="steps">
-        <li>在已登录的 bilibili.com 按 <kbd>F12</kbd></li>
-        <li>切到 <b>Application / 应用</b>（有的版本叫"存储"）→ 左边 <b>Cookies</b> → <code>https://www.bilibili.com</code></li>
-        <li>找到 <code>SESSDATA</code> 那一行，<b>双击 Value 单元格</b>，<kbd>Ctrl</kbd>+<kbd>A</kbd> 全选再 <kbd>Ctrl</kbd>+<kbd>C</kbd></li>
-      </ol>
-      <div class="ph-row">
-        <input id="cookieInput" placeholder="粘贴 SESSDATA 的值，或整段 Cookie" />
-        <button class="primary" id="btnCookie">提交</button>
-      </div>
-    </div>
+    <details class="adv">
+      <summary>扫不了码？手动粘 Cookie（进阶，需要用开发者工具）</summary>
 
-    <div class="way">
-      <div class="way-h"><b>方式三</b>：Network 面板整段复制（拿不到单个值时用）</div>
-      <p class="muted">F12 → <b>Network / 网络</b> → 刷新页面 → 点任意一条 <code>api.bilibili.com</code> 请求 → <b>Headers</b> → Request Headers 里的 <code>Cookie</code> → 复制整行粘进上面的框（这段里一定有 SESSDATA）。</p>
-    </div>
+      <div class="way">
+        <div class="way-h"><b>方式二</b>：粘贴 SESSDATA</div>
+        <p class="muted">
+          为什么不能用 <code>document.cookie</code>？因为 <b>SESSDATA 是 HttpOnly cookie</b> —— 它只会在每次请求时自动附带，<b>网页里的 JS 读不到</b>，所以控制台里 <code>copy(document.cookie)</code> 拿出来的那一串里没有它。
+        </p>
+        <ol class="steps">
+          <li>在已登录的 bilibili.com 按 <kbd>F12</kbd></li>
+          <li>切到 <b>Application / 应用</b>（有的版本叫"存储"）→ 左边 <b>Cookies</b> → <code>https://www.bilibili.com</code></li>
+          <li>找到 <code>SESSDATA</code> 那一行，<b>双击 Value 单元格</b>，<kbd>Ctrl</kbd>+<kbd>A</kbd> 全选再 <kbd>Ctrl</kbd>+<kbd>C</kbd></li>
+        </ol>
+        <div class="ph-row">
+          <input id="cookieInput" placeholder="粘贴 SESSDATA 的值，或整段 Cookie" />
+          <button class="primary" id="btnCookie">提交</button>
+        </div>
+      </div>
+
+      <div class="way">
+        <div class="way-h"><b>方式三</b>：Network 面板整段复制（拿不到单个值时用）</div>
+        <p class="muted">F12 → <b>Network / 网络</b> → 刷新页面 → 点任意一条 <code>api.bilibili.com</code> 请求 → <b>Headers</b> → Request Headers 里的 <code>Cookie</code> → 复制整行粘进上面的框（这段里一定有 SESSDATA）。</p>
+      </div>
+    </details>
 
     <div class="login-status" id="loginStatus">检测中…</div>
 
