@@ -50,6 +50,16 @@
       <div class="peer-wait" id="peerWait" hidden>对方正在缓冲，稍等一下…</div>
       <div class="toast" id="toast" hidden></div>
 
+      <!-- 聊天浮层：气泡模式 / 弹幕模式（设置里切） -->
+      <div class="chat-layer" id="chatLayer">
+        <div class="danmaku" id="danmaku"></div>
+        <div class="cbubbles" id="cbubbles"></div>
+      </div>
+      <form class="composer" id="composer" hidden>
+        <input id="qInput" maxlength="200" placeholder="发条消息，回车发送（像弹幕一样飘过去）" autocomplete="off" />
+        <button type="submit">发送</button>
+      </form>
+
       <!-- 控制条 -->
       <div class="controls" id="controls">
         <div class="progress" id="progress">

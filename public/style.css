@@ -91,9 +91,10 @@ body.embed .embed-tools{position:absolute; right:12px; top:12px; z-index:70; dis
   background:#0b0f16cc; color:#dfe5ef; font-size:15px; line-height:1; cursor:pointer;
   display:flex; align-items:center; justify-content:center; backdrop-filter:blur(6px)}
 .embed-tools .tool:hover{background:#ff6b9d33; color:#fff; border-color:#ff9db866}
-body.embed .side{position:fixed; right:0; top:0; bottom:0; width:min(340px,86vw); z-index:60;
-  transform:translateX(102%); transition:transform .26s ease;
-  box-shadow:-18px 0 46px #000000a8; border-left:1px solid #ffffff14}
+body.embed .side{position:fixed; right:12px; top:12px; bottom:12px; width:min(356px,90vw); z-index:60;
+  margin:0; border-radius:20px;
+  transform:translateX(calc(100% + 24px)); transition:transform .26s ease;
+  box-shadow:0 24px 64px -26px #000000c0, inset 0 1px 0 rgba(255,255,255,.06)}
 body.embed.side-open .side{transform:none}
 /* 缩回电视框（mini）：只留画面，控制条/按钮全藏起来，不然 160×90 里挤成马赛克 */
 body.mini .controls, body.mini .embed-tools, body.mini .bigplay,
@@ -128,7 +129,12 @@ select#qn{background:#12151d; color:#cfd6e4; border:1px solid var(--line); borde
 .switch{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim); cursor:pointer; white-space:nowrap}
 
 /* ---------- 侧栏 ---------- */
-.side{position:relative; display:flex; flex-direction:column; background:var(--panel); border-left:1px solid var(--line); min-height:0}
+.side{position:relative; display:flex; flex-direction:column; min-height:0;
+  /* 悬浮的液态玻璃：半透明底 + 背景模糊，而不是一整块不透明的左边缘 */
+  margin:12px 12px 12px 0; border-radius:20px;
+  background:rgba(16,20,28,.62); border:1px solid rgba(255,255,255,.10);
+  backdrop-filter:blur(22px) saturate(1.7); -webkit-backdrop-filter:blur(22px) saturate(1.7);
+  box-shadow:0 22px 60px -28px #000, inset 0 1px 0 rgba(255,255,255,.06)}
 .side-head{display:flex; align-items:center; justify-content:space-between; padding:14px 16px 10px}
 .room-label{font-size:11px; color:#6b7383; letter-spacing:2px}
 .room-code{font-size:19px; font-weight:800; letter-spacing:3px;
@@ -254,6 +260,51 @@ code{background:#1e2432; padding:1px 5px; border-radius:5px; font-size:11.5px}
 
 @media (max-width:900px){
   #app{grid-template-columns:1fr; grid-template-rows:1fr auto}
-  .side{border-left:0; border-top:1px solid var(--line); max-height:42vh}
+  .side{margin:8px; max-height:42vh}
   .stage-wrap{padding:8px}
 }
+
+/* ===================== 聊天气泡 / 弹幕（浮在画面上） ===================== */
+.chat-layer{position:absolute; inset:0; z-index:20; pointer-events:none; overflow:hidden}
+
+/* 右下角的液态玻璃气泡：最多留几条，旧的渐隐；鼠标悬停这一片可以停留+滚轮翻历史 */
+.cbubbles{position:absolute; right:14px; bottom:92px; width:min(360px,62%); display:flex; flex-direction:column;
+  justify-content:flex-end; align-items:flex-end; gap:7px; max-height:46%; overflow:hidden; pointer-events:none;
+  transition:max-height .22s ease; scrollbar-width:thin}
+.cbubbles:hover{pointer-events:auto; overflow-y:auto; max-height:74%}
+.cbubbles::-webkit-scrollbar{width:5px}
+.cbubbles::-webkit-scrollbar-thumb{background:#ffffff33; border-radius:9px}
+.cbub{max-width:100%; padding:7px 12px; border-radius:16px; font-size:13px; line-height:1.45; color:#fff;
+  background:linear-gradient(135deg, hsla(var(--h,330),85%,68%,.34), hsla(var(--h,330),75%,58%,.20));
+  border:1px solid rgba(255,255,255,.24);
+  backdrop-filter:blur(16px) saturate(1.7); -webkit-backdrop-filter:blur(16px) saturate(1.7);
+  box-shadow:0 8px 22px -10px #000a, inset 0 1px 0 rgba(255,255,255,.18);
+  word-break:break-word; white-space:pre-wrap;
+  transition:opacity .8s ease; animation:bubIn .26s ease-out both}
+.cbub .who{display:block; font-size:10.5px; opacity:.78; margin-bottom:2px; letter-spacing:.3px}
+.cbub.dim{opacity:.52}
+.cbub.old{opacity:.16}
+.cbubbles:hover .cbub{opacity:1 !important}
+@keyframes bubIn{from{opacity:0; transform:translateY(12px) scale(.97)} to{opacity:1; transform:none}}
+
+/* 弹幕：从右往左横穿 */
+.danmaku{position:absolute; inset:0; overflow:hidden}
+.dm{position:absolute; left:100%; top:0; white-space:nowrap; font-size:17px; font-weight:600; color:#fff;
+  text-shadow:0 1px 4px #000d, 0 0 10px #0009; will-change:transform;
+  animation:dmfly var(--dur,9s) linear forwards}
+@keyframes dmfly{from{transform:translateX(0)} to{transform:translateX(var(--dist,-1200px))}}
+
+/* 全屏时才出现的细输入条（像 B 站播放器下面那条），不挡画面 */
+.composer{position:absolute; left:50%; bottom:76px; transform:translateX(-50%); z-index:24;
+  display:flex; gap:8px; width:min(560px,86%); padding:6px 6px 6px 14px; border-radius:99px;
+  background:rgba(12,16,22,.55); border:1px solid rgba(255,255,255,.16);
+  backdrop-filter:blur(18px) saturate(1.6); -webkit-backdrop-filter:blur(18px) saturate(1.6);
+  box-shadow:0 12px 30px -14px #000b; opacity:.92; transition:opacity .2s}
+.composer:focus-within{opacity:1; border-color:#ff9db866}
+.composer input{flex:1; min-width:0; background:none; border:0; outline:none; color:#fff; font-size:13px}
+.composer input::placeholder{color:#ffffff8a}
+.composer button{flex:none; border:0; border-radius:99px; padding:7px 16px; font-size:12.5px; cursor:pointer;
+  color:#fff; background:linear-gradient(135deg,#ff6b9d,#ff9ec4)}
+.composer[hidden]{display:none}
+body.chat-off .chat-layer, body.chat-off .composer{display:none}
+body.mini .chat-layer, body.mini .composer{display:none}

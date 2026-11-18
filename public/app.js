@@ -12,6 +12,8 @@ const el = {
   vol: $('#vol'), qn: $('#qn'), btnFs: $('#btnFs'), pages: $('#pages'),
   roomCode: $('#roomCode'), who: $('#who'), members: $('#members'),
   chatList: $('#chatList'), chatInput: $('#chatInput'), btnSend: $('#btnSend'),
+  chatLayer: $('#chatLayer'), cbubbles: $('#cbubbles'), danmaku: $('#danmaku'),
+  composer: $('#composer'), qInput: $('#qInput'),
   btnMic: $('#btnMic'), voiceDot: $('#voiceDot'), voiceText: $('#voiceText'),
   meterSelf: $('#meterSelf'), syncPill: $('#syncPill'), btnShare: $('#btnShare'),
   voiceVol: $('#voiceVol'), voiceVolVal: $('#voiceVolVal'),
@@ -226,7 +228,7 @@ function applySnapshot(room) {
   S.members = room.members || [];
   renderMembers();
   el.chatList.innerHTML = '';
-  (room.chat || []).forEach(renderChat);
+  (room.chat || []).forEach((m) => renderChat(m, true));
   const st = room.state || S.state;
   if (room.video) loadVideo(room.video, { fromPeer: true, state: st });
   else {
@@ -1033,7 +1035,7 @@ el.stage.addEventListener('mousemove', () => {
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function renderChat(m) {
+function renderChat(m, silent) {
   const mine = S.me && m.from === S.me.id;
   const d = document.createElement('div');
   d.className = 'msg' + (mine ? ' me' : '');
@@ -1041,6 +1043,58 @@ function renderChat(m) {
     <div class="bubble">${escapeHtml(m.text)}</div>`;
   el.chatList.appendChild(d);
   el.chatList.scrollTop = el.chatList.scrollHeight;
+  if (!silent) pushChatVisual(m, mine);   // 历史记录只进侧栏，不在画面上重放
+}
+
+/* ---------------- 聊天的"画面层"：右下角气泡 或 弹幕 ---------------- */
+const CHAT_MODE_KEY = 'lx_chatmode';       // bubble | danmaku | off
+let chatMode = localStorage.getItem(CHAT_MODE_KEY) || 'bubble';
+
+function applyChatMode() {
+  document.body.classList.toggle('chat-off', chatMode === 'off');
+  document.body.classList.toggle('chat-bubble', chatMode === 'bubble');
+  document.body.classList.toggle('chat-danmaku', chatMode === 'danmaku');
+  if (el.cbubbles) el.cbubbles.innerHTML = '';
+  if (el.danmaku) el.danmaku.innerHTML = '';
+}
+
+/** 一条聊天的可视化：气泡往上堆 / 弹幕横穿 */
+function pushChatVisual(m, mine) {
+  if (chatMode === 'off' || !el.cbubbles) return;
+  const hue = 330;
+  if (chatMode === 'danmaku') {
+    const dm = document.createElement('span');
+    dm.className = 'dm';
+    dm.textContent = m.text;
+    dm.style.top = (6 + Math.random() * 34) + '%';      // 只占上 40%，别糊住脸
+    dm.style.color = m.color || '#fff';
+    el.danmaku.appendChild(dm);
+    const w = dm.offsetWidth || 200;
+    const stageW = el.stage.clientWidth || 800;
+    const dur = Math.max(6, Math.min(14, (stageW + w) / 110));
+    dm.style.setProperty('--dist', `${-(stageW + w + 40)}px`);
+    dm.style.setProperty('--dur', `${dur}s`);
+    let gone = false;
+    const kill = () => { if (!gone) { gone = true; dm.remove(); } };
+    dm.addEventListener('animationend', kill);
+    setTimeout(kill, dur * 1000 + 600);                  // 兜底：动画没触发也要清掉
+    return;
+  }
+  // 气泡：旧的往上淡，只留最近 12 条在 DOM 里
+  const b = document.createElement('div');
+  b.className = 'cbub' + (mine ? ' mine' : '');
+  b.style.setProperty('--h', mine ? 335 : 205);
+  b.dataset.from = m.from || '';
+  const prev = el.cbubbles.lastElementChild;
+  const sameWriter = prev && prev.dataset.from && prev.dataset.from === b.dataset.from;
+  b.innerHTML = (sameWriter ? '' : `<span class="who" style="color:${m.color || '#ffd'}">${escapeHtml(m.name || '')}</span>`)
+    + escapeHtml(m.text);
+  el.cbubbles.appendChild(b);
+  const nodes = [...el.cbubbles.querySelectorAll('.cbub')];
+  if (nodes.length > 12) nodes.slice(0, nodes.length - 12).forEach((n) => n.remove());
+  // 3.5 秒后开始暗，9 秒后更暗（悬停这片区域时 CSS 会全部点亮）
+  setTimeout(() => { b.classList.add('dim'); b.classList.remove('old'); }, 3500);
+  setTimeout(() => b.classList.add('old'), 9000);
 }
 function renderSystem(text) {
   const d = document.createElement('div');
@@ -1056,6 +1110,27 @@ function sendChat() {
   el.chatInput.value = '';
 }
 el.btnSend.onclick = sendChat;
+
+/* 画面层的聊天：模式、输入条、以及小屋那边改设置时的实时同步 */
+applyChatMode();
+if (IS_EMBED && el.composer) {
+  el.composer.hidden = false;          // 全屏时才给这条细输入框（侧栏抽屉仍可用来翻历史）
+  el.composer.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = (el.qInput.value || '').trim();
+    if (!text) return;
+    send({ t: 'chat', text });
+    el.qInput.value = '';
+  });
+}
+window.addEventListener('message', (e) => {
+  const d = e.data;
+  if (!d || d.__lx !== 'chatmode') return;
+  const mode = ['bubble', 'danmaku', 'off'].includes(d.mode) ? d.mode : 'bubble';
+  chatMode = mode;
+  localStorage.setItem(CHAT_MODE_KEY, mode);
+  applyChatMode();
+});
 
 /* 对方声音滑块：改的是"我这边听到多大"，不影响对方（所以存本机，不存房间） */
 if (el.voiceVol) {

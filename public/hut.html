@@ -177,6 +177,10 @@
   .grp{border-top:1px solid var(--line); padding:12px 0 6px}
   .grp:first-of-type{border-top:0; padding-top:2px}
   .grp h3{margin:0 0 6px; font-size:11.5px; color:#b3717f; letter-spacing:.6px}
+  /* 三选一的分段按钮（聊天显示） */
+  .seg{display:inline-flex; border:1px solid #f0cdd9; border-radius:9px; overflow:hidden; background:#fff}
+  .seg button{border:0; background:none; font:inherit; font-size:11.5px; padding:6px 10px; cursor:pointer; color:#a5647a}
+  .seg button.on{background:linear-gradient(135deg,#ff9ec4,#ffb3d0); color:#fff}
   .row{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 0; font-size:13px}
   .row em{font-style:normal; font-size:10.5px; color:var(--dim); margin-left:6px}
   .row select{font:inherit; font-size:12.5px; padding:5px 8px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink)}
@@ -414,6 +418,18 @@
     </div>
 
     <div class="grp">
+      <h3>聊天</h3>
+      <div class="row"><span>聊天显示</span>
+        <span class="seg" id="chatModeSeg">
+          <button type="button" data-mode="bubble" class="on">气泡</button>
+          <button type="button" data-mode="danmaku">弹幕</button>
+          <button type="button" data-mode="off">关</button>
+        </span>
+      </div>
+      <p class="dim">气泡浮在画面右下角，鼠标悬停那片地方可以滚轮翻历史；弹幕从右往左飘。</p>
+    </div>
+
+    <div class="grp">
       <h3>账号</h3>
       <p class="dim">B 站登录在放映厅右上角的「👤 登录」，登录后搜索更稳、能看更高画质。</p>
     </div>
@@ -536,6 +552,31 @@
       savePrefs();
     });
   });
+
+  /* 聊天显示：气泡 / 弹幕 / 关。存在本机，并立刻通知电视里的放映厅（iframe 同源） */
+  const CHAT_MODE_KEY = 'lx_chatmode';
+  const chatSeg = document.getElementById('chatModeSeg');
+  function applyChatSeg(mode) {
+    if (!chatSeg) return;
+    chatSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  }
+  function setChatMode(mode) {
+    const m = ['bubble', 'danmaku', 'off'].includes(mode) ? mode : 'bubble';
+    try { localStorage.setItem(CHAT_MODE_KEY, m); } catch { /* 忽略 */ }
+    applyChatSeg(m);
+    try {
+      const fr = document.getElementById('tvScreen');
+      if (fr && fr.contentWindow) fr.contentWindow.postMessage({ __lx: 'chatmode', mode: m }, '*');
+    } catch { /* iframe 还没加载好就算了，它自己会从 localStorage 读到 */ }
+  }
+  if (chatSeg) {
+    chatSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-mode]');
+      if (b) setChatMode(b.dataset.mode);
+    });
+  }
+  applyChatSeg(localStorage.getItem(CHAT_MODE_KEY) || 'bubble');
+  window.setChatMode = setChatMode;   // 调试钩子
 
   const settingsModal = document.getElementById('settingsModal');
   function openSettings() { syncPrefsUI(); settingsModal.hidden = false; }
