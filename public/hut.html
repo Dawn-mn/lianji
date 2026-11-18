@@ -258,6 +258,20 @@
   .lp-item .lp-add{flex:none; width:28px; height:28px; border-radius:9px; border:1px solid #f3d6e2;
     background:#fff; color:#c2185b; font-size:16px; line-height:1; cursor:pointer; display:grid; place-items:center}
   .lp-item .lp-add:hover{background:#ffe9f1; border-color:#f0b3cc}
+
+  /* 曲库三个入口：搜索 / 收藏夹 / 贴歌单 */
+  .lp-tabs{display:flex; gap:6px; margin-top:10px}
+  .lp-tabs button{flex:1; padding:7px 4px; border-radius:10px; border:1px solid #f3d6e2; background:#fffafc;
+    color:#8a6b78; font-size:12px; cursor:pointer}
+  .lp-tabs button.on{background:var(--pink); border-color:var(--pink); color:#fff; font-weight:600}
+  .lp-body textarea{width:100%; min-height:120px; resize:vertical; border-radius:12px; border:1px solid #f3d6e2;
+    background:#fffafc; padding:9px 10px; font:inherit; font-size:12px; line-height:1.6; color:#5c3b49; box-sizing:border-box}
+  .lp-row{display:flex; align-items:center; gap:9px; margin-top:8px}
+  .lp-go{padding:8px 13px; border-radius:10px; border:0; background:var(--pink); color:#fff; font-size:12px;
+    font-weight:600; cursor:pointer}
+  .lp-go[disabled]{opacity:.55; cursor:default}
+  .lp-tip{font-size:11px; color:var(--dim)}
+
   /* 歌单行：序号 + 标题 + 删除，可拖动排序 */
   .np-queue .q{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:9px; cursor:pointer; font-size:12px}
   .np-queue .q .q-n{flex:none; width:18px; color:var(--dim); font-variant-numeric:tabular-nums; text-align:right}
@@ -457,8 +471,22 @@
 
 <div class="listen-panel" id="listenPanel" hidden>
   <div class="lp-head"><b>一起听</b><button id="lpClose" aria-label="关闭">✕</button></div>
-  <input id="lpSearch" placeholder="搜歌：歌名 / UP主 / BV 号，回车">
-  <div class="lp-list" id="lpList"><div class="lp-empty">搜一首试试，点结果就开始放（两边一起）</div></div>
+  <div class="lp-tabs" id="lpTabs">
+    <button class="on" data-tab="search">搜索</button>
+    <button data-tab="fav">收藏夹</button>
+    <button data-tab="paste">贴歌单</button>
+  </div>
+  <div class="lp-body" data-pane="search">
+    <input id="lpSearch" placeholder="搜歌：歌名 / UP主 / BV 号，回车">
+    <div class="lp-list" id="lpList"><div class="lp-empty">搜一首试试，点结果就开始放（两边一起）</div></div>
+  </div>
+  <div class="lp-body" data-pane="fav" hidden>
+    <div class="lp-list" id="lpFavList"><div class="lp-empty">要读你的 B 站收藏夹，得先在放映厅点「登录」扫一下</div></div>
+  </div>
+  <div class="lp-body" data-pane="paste" hidden>
+    <textarea id="lpPaste" placeholder="一行一首贴进来，比如：&#10;海阔天空 - Beyond&#10;光年之外&#10;（网易云/QQ 音乐的歌单直接复制名字就行，会自动去 B 站找）"></textarea>
+    <div class="lp-row"><button class="lp-go" id="lpPasteGo">匹配并加入歌单</button><span class="lp-tip" id="lpPasteTip"></span></div>
+  </div>
 </div>
 
 <!-- Now Playing：点迷你条封面/⤢ 展开，唱片转起来 -->
@@ -869,6 +897,9 @@
   function openListen() {
     bar.hidden = false;
     placeBar();
+    // 没歌在放的时候，点耳机直接把"找歌"面板打开，不然只有一条空条子不知道点哪
+    if (!MU.track) listenPanel.hidden = false;
+    else if (el && el.bubble) showBubble('点条子左边的封面看大播放器');
   }
   function closeListen() { bar.hidden = true; }
 
@@ -1203,8 +1234,140 @@
     listenPanel.hidden = true;
   });
 
-  document.getElementById('lbPlay').addEventListener('click', togglePlay);
-  document.getElementById('lbNext').addEventListener('click', () => { if (MU.track) musicCmd('next'); else listenPanel.hidden = false; });
+  /* ---------- 曲库：搜索 / B 站收藏夹 / 贴歌单 ---------- */
+  const lpTabs = document.getElementById('lpTabs');
+  const lpPanes = [...document.querySelectorAll('.lp-body')];
+  const lpFavList = document.getElementById('lpFavList');
+  const lpPaste = document.getElementById('lpPaste');
+  const lpPasteGo = document.getElementById('lpPasteGo');
+  const lpPasteTip = document.getElementById('lpPasteTip');
+  let favLoaded = false;
+
+  function showPane(name) {
+    lpPanes.forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    [...lpTabs.children].forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+    if (name === 'fav' && !favLoaded) loadFavFolders();
+  }
+  lpTabs.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) showPane(b.dataset.tab);
+  });
+
+  async function loadFavFolders() {
+    favLoaded = true;
+    lpFavList.innerHTML = '<div class="lp-empty">正在读收藏夹…</div>';
+    try {
+      const r = await (await fetch('/api/fav/folders')).json();
+      if (r.error) { lpFavList.innerHTML = `<div class="lp-empty">${escapeHtml(r.error)}</div>`; favLoaded = false; return; }
+      if (!r.folders || !r.folders.length) { lpFavList.innerHTML = '<div class="lp-empty">你有 0 个收藏夹</div>'; return; }
+      lpFavList._mode = 'folders';
+      lpFavList._folders = r.folders;
+      lpFavList._items = null;
+      lpFavList.innerHTML = r.folders.map((f, i) => {
+        return `<div class="lp-item" data-folder="${i}"><img src="/icon.png" alt="">`
+          + `<div class="t"><b>${escapeHtml(f.title)}</b><span>${f.count} 个视频</span></div>`
+          + '<button class="lp-add" title="整个收藏夹加入歌单">＋</button></div>';
+      }).join('');
+    } catch (e) {
+      lpFavList.innerHTML = `<div class="lp-empty">读取失败：${escapeHtml(e.message)}</div>`;
+      favLoaded = false;
+    }
+  }
+
+  async function loadFavItems(folderIdx, pn) {
+    const f = (lpFavList._folders || [])[folderIdx];
+    if (!f) return;
+    lpFavList.innerHTML = '<div class="lp-empty">正在读…</div>';
+    try {
+      const r = await (await fetch(`/api/fav?media_id=${f.id}&pn=${pn || 1}`)).json();
+      if (r.error) { lpFavList.innerHTML = `<div class="lp-empty">${escapeHtml(r.error)}</div>`; return; }
+      lpFavList._mode = 'items';
+      lpFavList._folderIdx = folderIdx;
+      lpFavList._items = r.items || [];
+      const head = `<div class="lp-item" data-back="1"><img src="/icon.png" alt="">`
+        + `<div class="t"><b>← 返回收藏夹列表</b><span>${escapeHtml(f.title)} · 第 ${pn || 1} 页</span></div></div>`;
+      const rows = (r.items || []).map((it, i) => `<div class="lp-item" data-i="${i}"><img src="${it.cover}" alt="">`
+        + `<div class="t"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.author || '')} · ${Math.round((it.dur || 0) / 60)}:${String((it.dur || 0) % 60).padStart(2, '0')}</span></div>`
+        + '<button class="lp-add" title="添加到下一首">＋</button></div>').join('');
+      lpFavList.innerHTML = head + (rows || '<div class="lp-empty">这个收藏夹是空的</div>');
+    } catch (e) {
+      lpFavList.innerHTML = `<div class="lp-empty">读取失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function addTracks(tracks, label) {
+    if (!tracks.length) { showBubble('没找到能加的'); return; }
+    tracks.forEach((t) => musicCmd('queue-add', {
+      track: { bvid: t.bvid, title: t.title, author: t.author, cover: t.cover, dur: t.dur },
+    }));
+    showBubble(`已加入 ${tracks.length} 首${label ? '：' + label : ''}`);
+  }
+
+  lpFavList.addEventListener('click', async (e) => {
+    const row = e.target.closest('.lp-item');
+    if (!row) return;
+    if (row.dataset.back) { lpFavList._mode = 'folders'; renderFolders(); return; }
+    if (row.dataset.folder !== undefined) {
+      const idx = Number(row.dataset.folder);
+      if (e.target.closest('.lp-add')) {
+        // 整个收藏夹：拉前 3 页（最多 60 首）一次性加入
+        showBubble('正在读整个收藏夹…');
+        const f = lpFavList._folders[idx];
+        const all = [];
+        for (let pn = 1; pn <= 3; pn++) {
+          try {
+            const r = await (await fetch(`/api/fav?media_id=${f.id}&pn=${pn}`)).json();
+            if (r.error) break;
+            all.push(...(r.items || []));
+            if (!r.items || r.items.length < 20) break;
+          } catch { break; }
+        }
+        addTracks(all, f.title);
+        return;
+      }
+      loadFavItems(idx, 1);
+      return;
+    }
+    if (row.dataset.i !== undefined && lpFavList._items) {
+      const it = lpFavList._items[Number(row.dataset.i)];
+      if (e.target.closest('.lp-add')) { addTracks([it]); return; }
+      musicCmd('load', { queue: [{ bvid: it.bvid, title: it.title, author: it.author, cover: it.cover }], idx: 0 });
+      listenPanel.hidden = true;
+    }
+  });
+
+  function renderFolders() {
+    if (!lpFavList._folders) return;
+    lpFavList.innerHTML = lpFavList._folders.map((f, i) => {
+      return `<div class="lp-item" data-folder="${i}"><img src="/icon.png" alt="">`
+        + `<div class="t"><b>${escapeHtml(f.title)}</b><span>${f.count} 个视频</span></div>`
+        + '<button class="lp-add" title="整个收藏夹加入歌单">＋</button></div>';
+    }).join('');
+  }
+
+  lpPasteGo.addEventListener('click', async () => {
+    const text = lpPaste.value.trim();
+    if (!text) { lpPasteTip.textContent = '先贴点歌名进来'; return; }
+    lpPasteGo.disabled = true;
+    lpPasteTip.textContent = '正在一首一首去 B 站找…（最多 40 首，可能要十几秒）';
+    try {
+      const r = await (await fetch('/api/music/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      })).json();
+      if (r.error) { lpPasteTip.textContent = r.error; return; }
+      addTracks(r.tracks || []);
+      lpPasteTip.textContent = `匹配到 ${(r.tracks || []).length} 首`
+        + (r.missed && r.missed.length ? `，${r.missed.length} 首没找到：${r.missed.slice(0, 3).join(' / ')}` : '');
+    } catch (e) {
+      lpPasteTip.textContent = '匹配失败：' + e.message;
+    } finally {
+      lpPasteGo.disabled = false;
+    }
+  });
+
+  document.getElementById('lbPlay').addEventListener('click', togglePlay);  document.getElementById('lbNext').addEventListener('click', () => { if (MU.track) musicCmd('next'); else listenPanel.hidden = false; });
   document.getElementById('lbOpen').addEventListener('click', openNP);
   document.getElementById('npPlay').addEventListener('click', togglePlay);
   document.getElementById('npNext').addEventListener('click', () => { if (MU.track) musicCmd('next'); });

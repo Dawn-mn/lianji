@@ -336,7 +336,8 @@ function newRoom(code) {
     chat: [],
     video: null,
     pet: null,   // 小屋桌宠：{hunger, mood, x, at, lastAct, lastBy}
-    music: null, // 一起听：{track, queue, idx, playing, pos, at, by, byName}
+    // 一起听：歌单从磁盘读回来（房间是内存态，但"我们俩的歌单"要跨重启留着）
+    music: { track: null, queue: readSavedQueue(), idx: -1, playing: false, pos: 0, at: Date.now(), by: null },
     seq: 0,
   };
 }
@@ -370,6 +371,36 @@ function broadcast(room, msg, exceptId) {
 }
 
 /* ============================ 一起听（M2） ============================ */
+// 歌单存盘：房间是内存态，但"我们俩的歌单"要留着，所以队列单独落一份 JSON
+const DATA_DIR = path.join(__dirname, 'data');
+const QUEUE_FILE = path.join(DATA_DIR, 'queue.json');
+let saveQueueTimer = null;
+
+function readSavedQueue() {
+  try {
+    const arr = JSON.parse(fs.readFileSync(QUEUE_FILE, 'utf8'));
+    if (!Array.isArray(arr)) return [];
+    return arr.map(normTrack).filter(Boolean).slice(0, 100);
+  } catch {
+    return [];
+  }
+}
+
+function scheduleSaveQueue(queue) {
+  clearTimeout(saveQueueTimer);
+  saveQueueTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const rows = (queue || []).map((t) => ({ bvid: t.bvid, title: t.title, author: t.author, dur: t.dur, cover: t.cover }));
+      fs.writeFileSync(QUEUE_FILE + '.tmp', JSON.stringify(rows, null, 1), 'utf8');
+      fs.renameSync(QUEUE_FILE + '.tmp', QUEUE_FILE);   // 原子替换，写一半断电也不会坏
+    } catch (e) {
+      console.error('[queue] 歌单存盘失败：', e.message);
+    }
+  }, 400);
+  if (saveQueueTimer.unref) saveQueueTimer.unref();
+}
+
 // B 站封面是 //i0.hdslb.com/... 这种协议相对地址，而且有防盗链，统一走 /img 反代
 function coverProxy(u) {
   if (!u) return '';
@@ -476,6 +507,10 @@ async function musicCommand(room, client, msg, send) {
   }
 
   await resolveTrackAudio(m.track);
+  // 队列被增删改了就落盘（拖动排序也算），下次开房间自动读回来
+  if (act === 'load' || act === 'queue-add' || act === 'queue-move' || act === 'queue-del') {
+    scheduleSaveQueue(m.queue);
+  }
   m.by = client.id;
   m.byName = client.name;
   m.at = Date.now();
@@ -690,6 +725,89 @@ async function handleAudio(req, res, query) {
   }
 }
 
+/* ============================ 曲库：收藏夹 + 粘贴歌单 ============================ */
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 256 * 1024) { reject(new Error('内容太长了')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+/* B 站收藏夹：列夹子 */
+async function handleFavFolders(req, res) {
+  try {
+    const me = await bili.whoami();
+    if (!me.loggedIn) throw new Error('先登录 B 站，才能读你自己的收藏夹');
+    const folders = await bili.getFavFolders(me.mid);
+    sendJSON(res, 200, { user: { name: me.name, mid: me.mid }, folders });
+  } catch (e) {
+    console.error('[fav]', e.message);
+    sendJSON(res, /登录/.test(e.message) ? 400 : 502, { error: e.message || '读收藏夹失败' });
+  }
+}
+
+/* B 站收藏夹：列内容 */
+async function handleFav(req, res, query) {
+  try {
+    const mediaId = query.get('media_id');
+    const pn = Number(query.get('pn') || 1) || 1;
+    const r = await bili.getFavList(mediaId, pn);
+    sendJSON(res, 200, { ...r, items: r.items.map((x) => ({ ...x, cover: coverProxy(x.cover) })) });
+  } catch (e) {
+    console.error('[fav-list]', e.message);
+    sendJSON(res, /登录|ID/.test(e.message) ? 400 : 502, { error: e.message || '读收藏夹内容失败' });
+  }
+}
+
+/**
+ * 粘贴歌单（网易云/QQ 音乐导出的"歌名 - 歌手"文本）：
+ * 一行一首，逐行去 B 站搜，取第一条能用的。并发 3，最多 40 行。
+ */
+async function handleImport(req, res) {
+  if (req.method !== 'POST') return sendJSON(res, 405, { error: '用 POST' });
+  try {
+    const raw = await readBody(req);
+    let text = raw;
+    try { const j = JSON.parse(raw); if (j && typeof j.text === 'string') text = j.text; } catch {}
+    const lines = String(text || '')
+      .split(/[\r\n]+/)
+      .map((s) => s.replace(/^\s*\d+[.、)]\s*/, '').trim())   // 去掉网易云那种"1. "序号
+      .filter((s) => s.length >= 2)
+      .slice(0, 40);
+    if (!lines.length) return sendJSON(res, 400, { error: '没读到歌名，一行一首贴进来就行' });
+
+    const tracks = [];
+    const missed = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < lines.length) {
+        const i = cursor++;
+        const line = lines[i];
+        try {
+          const r = await bili.searchVideos(line, 1);
+          const hit = (r.items || [])[0];
+          if (!hit) { missed.push(line); continue; }
+          tracks[i] = { bvid: hit.bvid, title: hit.title, author: hit.author, dur: hit.dur || 0, cover: coverProxy(hit.cover) };
+        } catch (e) {
+          missed.push(line);
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    sendJSON(res, 200, { total: lines.length, tracks: tracks.filter(Boolean), missed });
+  } catch (e) {
+    console.error('[import]', e.message);
+    sendJSON(res, 502, { error: e.message || '匹配失败' });
+  }
+}
+
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const remote = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -703,6 +821,9 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/api/resolve') return void handleResolve(req, res, u.searchParams);
   if (u.pathname === '/api/search') return void handleSearch(req, res, u.searchParams);
   if (u.pathname === '/api/audio') return void handleAudio(req, res, u.searchParams);
+  if (u.pathname === '/api/fav/folders') return void handleFavFolders(req, res);
+  if (u.pathname === '/api/fav') return void handleFav(req, res, u.searchParams);
+  if (u.pathname === '/api/music/import') return void handleImport(req, res);
   if (u.pathname === '/api/login') return void handleLogin(req, res);
   if (u.pathname === '/api/qr') return void handleQrNew(req, res);
   if (u.pathname === '/api/qr/poll') return void handleQrPoll(req, res, u.searchParams);
