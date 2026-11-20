@@ -45,9 +45,11 @@
   header button.gear:hover{background:#fff; box-shadow:0 4px 12px #c58b9c33}
 
   /* 房间：一个"平面小屋"。地板线 + 家具都是形状，不是图，方便以后换成画 */
+  /* 装修用的三个变量：墙色(上/下)、地毯、沙发。装修面板只改这三个值 */
   .room{position:relative; flex:1; margin:8px 18px 0; border-radius:22px; overflow:hidden;
-    background:linear-gradient(180deg,#fffafc 0%, #fff3f7 46%, #ffe9f0 46.2%, #ffe2ec 100%);
-    box-shadow:0 18px 50px #d9a9bb33, inset 0 0 0 1px #ffffff88}
+    background:linear-gradient(180deg, var(--wall1,#fffafc) 0%, var(--wall2,#fff3f7) 46%, var(--floor1,#ffe9f0) 46.2%, var(--floor2,#ffe2ec) 100%);
+    box-shadow:0 18px 50px #d9a9bb33, inset 0 0 0 1px #ffffff88;
+    transition:background .3s}
   .window{position:absolute; left:7%; top:8%; width:23%; height:32%; border-radius:12px;
     background:linear-gradient(180deg,#dff1ff,#fff4d9); box-shadow:0 0 0 6px #fffdfb, 0 8px 22px #9fc4d633, inset 0 0 0 2px #ffffffaa; opacity:.92}
   .window::before{content:""; position:absolute; left:50%; top:0; bottom:0; width:3px; margin-left:-1.5px; background:#fffdfbdd}
@@ -60,12 +62,19 @@
   .shelf i:nth-child(1){left:8%} .shelf i:nth-child(2){left:26%; height:20px; background:#bfe3d1}
   .shelf i:nth-child(3){left:44%; background:#ffdca8} .shelf i:nth-child(4){left:62%; height:14px; background:#cfd4f7}
   .rug{position:absolute; left:50%; bottom:7%; width:34%; height:11%; transform:translateX(-50%);
-    border-radius:50%; background:#ffd3e2; opacity:.62; filter:blur(1.5px)}
+    border-radius:50%; background:var(--rug,#ffd3e2); opacity:.62; filter:blur(1.5px); transition:background .3s}
   .sofa{position:absolute; left:6%; bottom:10%; width:23%; height:13%; border-radius:14px;
-    background:linear-gradient(180deg,#fbe3ea,#f6d0dc); box-shadow:0 10px 24px #d79fb033}
+    background:linear-gradient(180deg, var(--sofa1,#fbe3ea), var(--sofa2,#f6d0dc)); box-shadow:0 10px 24px #d79fb033; transition:background .3s}
   .sofa::before{content:""; position:absolute; left:4%; right:4%; top:-26%; height:52%; border-radius:10px;
     background:#fbeef3; box-shadow:0 6px 14px #d79fb022}
   .sofa::after{content:""; position:absolute; left:8%; right:8%; top:18%; height:10px; border-radius:99px; background:#fff5f8cc}
+  /* 装修工具箱：落在地毯边上的一个小箱子 */
+  .toolbox{position:absolute; left:34%; bottom:9%; width:52px; height:44px; z-index:3}
+  .toolbox .box{position:absolute; left:0; right:0; bottom:0; height:30px; border-radius:6px;
+    background:linear-gradient(180deg,#f7c9a8,#e7a97f); box-shadow:0 6px 14px #c98f6b33}
+  .toolbox .lid{position:absolute; left:-2px; right:-2px; top:4px; height:9px; border-radius:5px; background:#f9dcbf}
+  .toolbox .box::after{content:""; position:absolute; left:50%; top:6px; width:8px; height:7px; margin-left:-4px;
+    border-radius:2px; background:#fff6ec}
   .plant{position:absolute; right:9%; bottom:10%; width:52px; height:64px}
   .plant::before{content:""; position:absolute; bottom:0; left:13px; width:26px; height:24px; border-radius:4px 4px 9px 9px; background:#e7c7a6}
   .plant::after{content:""; position:absolute; bottom:20px; left:0; width:52px; height:44px; border-radius:50% 50% 46% 46%;
@@ -191,6 +200,19 @@
   .row input[type=checkbox]:checked{background:linear-gradient(90deg,#ffb3c8,#ff85a8)}
   .row input[type=checkbox]:checked::after{left:19px}
   .dim{font-size:11.5px; color:var(--dim); margin:2px 0 0; line-height:1.7}
+  /* 装修面板 */
+  .deco-grp{margin-top:12px}
+  .deco-grp h3{margin:0 0 7px; font-size:11.5px; color:#b3717f; letter-spacing:.6px}
+  .swatches{display:flex; gap:8px; flex-wrap:wrap}
+  .sw{width:40px; height:28px; border-radius:9px; border:2px solid #fff; cursor:pointer;
+    box-shadow:0 2px 8px #d79fb033; outline:1px solid #f0d7e0; position:relative}
+  .sw.on{outline:2px solid #ff7fa6; box-shadow:0 4px 12px #ff9dbb55}
+  .deco-row{display:flex; gap:8px; margin-top:16px}
+  .deco-row .ok{flex:1; margin:0; border:0; font:inherit; font-size:13.5px; padding:11px; border-radius:12px;
+    background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff; cursor:pointer}
+  .ghostline{flex:none; padding:11px 14px; border-radius:12px; border:1px solid #f0d7e0; background:#fffafc;
+    color:#8a6b78; font:inherit; font-size:12.5px; cursor:pointer}
+  .ghostline:hover{background:#fff0f5}
   .modal-card > .ok{margin-top:16px; width:100%; border:0; font:inherit; font-size:13.5px; padding:11px;    border-radius:12px; background:linear-gradient(180deg,#ff9dbb,#ff7fa6); color:#fff; cursor:pointer}
 
   /* 电话弹窗：列出来的每条地址都能一键复制，再配一个二维码给手机 */
@@ -382,6 +404,10 @@
     <div class="obj frame" id="btnSettings" role="button" tabindex="0" aria-label="设置：墙上的画框">
       <i class="pic"></i><span class="tip">设置</span>
     </div>
+    <!-- 装修：地上一个工具箱（换墙色/地毯/沙发） -->
+    <div class="obj toolbox" id="toolbox" role="button" tabindex="0" aria-label="装修">
+      <i class="lid"></i><i class="box"></i><span class="tip">装修</span>
+    </div>
     <!-- 占位用的猫：纯 SVG 画的，不是任何人的作品。等你自己画好替换它 -->
     <div id="pet"><svg viewBox="0 0 120 120" aria-label="占位桌宠">
       <path d="M30 52 L25 16 L54 40 Z" fill="#fffdfb" stroke="#f0d8de" stroke-width="2.5" stroke-linejoin="round"/>
@@ -455,6 +481,18 @@
     </div>
 
     <button class="ok" id="btnCloseSettings">关闭</button>
+  </div>
+</div>
+
+<!-- 装修：换墙色 / 地毯 / 沙发。和设置一样只改自己这台电脑上看到的 -->
+<div class="modal" id="decoModal" hidden>
+  <div class="modal-card">
+    <h2>装修</h2>
+    <p class="sub">改的是你自己看到的屋子，不会动 TA 那边。选完立刻生效。</p>
+    <div class="deco-grp" data-grp="wall"><h3>墙 &amp; 地板</h3><div class="swatches"></div></div>
+    <div class="deco-grp" data-grp="rug"><h3>地毯</h3><div class="swatches"></div></div>
+    <div class="deco-grp" data-grp="sofa"><h3>沙发</h3><div class="swatches"></div></div>
+    <div class="deco-row"><button class="ghostline" id="btnDecoReset">恢复默认</button><button class="ok" id="btnCloseDeco">好了</button></div>
   </div>
 </div>
 
@@ -564,6 +602,11 @@
   sessionStorage.setItem('lx_name', myName);
 
   /* ---------------- 本地偏好（不存服务端，两人互不覆盖） ---------------- */
+  /* 猫的台词库：摸/喂/逗都有好几句话，别每次都是同一句 */
+  const PAT_LINES = ['它眯起眼睛呼噜呼噜…', '尾巴轻轻扫了一下你的手', '翻了个身，把肚皮露出来', '用头顶了顶你的手心', '伸爪按住你的手指不放'];
+  const FEED_LINES = ['吃得很香，尾巴一摆一摆', '埋头吃完，抬头看你一眼', '吃得腮帮子鼓鼓的', '闻了闻，勉强给了个面子'];
+  const PLAY_LINES = ['喵！追着逗猫棒跑了两圈', '扑空了，装作什么都没发生', '尾巴竖起，眼睛亮得像灯泡', '转了个圈，扑到你脚边'];
+
   const PREF_KEY = 'lx_prefs';
   const PREF_DEFAULTS = { interact: true, interactNeg: false, sfx: true, quality: '30280', autoplayNext: true };
   function loadPrefs() {
@@ -624,6 +667,92 @@
   document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
   settingsModal.addEventListener('click', (e) => { if (e.target === settingsModal) closeSettings(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !settingsModal.hidden) closeSettings(); });
+
+  /* ---------------- 装修：墙色 / 地毯 / 沙发 ----------------
+     为什么只存本地：装修是"我看到的屋子"，同步给对方容易被覆盖，
+     而且两个人审美不同——先把"能换"做出来，要不要"一起换"再单独设计。 */
+  const DECO_KEY = 'lx_deco';
+  const DECO_PRESETS = {
+    wall: [
+      { id: 'sakura', c: ['#fffafc', '#fff3f7', '#ffe9f0', '#ffe2ec'], name: '樱花粉' },
+      { id: 'mint',   c: ['#f7fffb', '#eefaf3', '#dff3ea', '#d3ede2'], name: '薄荷绿' },
+      { id: 'sky',    c: ['#f7fbff', '#eef6ff', '#dfeeff', '#d2e6ff'], name: '天空蓝' },
+      { id: 'cream',  c: ['#fffdf7', '#fdf8ec', '#f8efdc', '#f4e8cf'], name: '奶油黄' },
+    ],
+    rug: [
+      { id: 'rose', c: '#ffd3e2', name: '玫瑰' },
+      { id: 'sand', c: '#f5e0c3', name: '沙色' },
+      { id: 'sage', c: '#cfe6d5', name: '鼠尾草' },
+      { id: 'lilac', c: '#ded4f5', name: '丁香' },
+    ],
+    sofa: [
+      { id: 'pink', c: ['#fbe3ea', '#f6d0dc'], name: '奶粉' },
+      { id: 'cream', c: ['#fdf1dc', '#f6e2c4'], name: '奶白' },
+      { id: 'blue', c: ['#e3ecfb', '#cfdcf6'], name: '雾蓝' },
+    ],
+  };
+  const DECO_DEFAULT = { wall: 'sakura', rug: 'rose', sofa: 'pink' };
+  let deco = Object.assign({}, DECO_DEFAULT);
+  try {
+    const saved = JSON.parse(localStorage.getItem(DECO_KEY) || '{}');
+    for (const k of Object.keys(DECO_DEFAULT)) if (saved && DECO_PRESETS[k].some((p) => p.id === saved[k])) deco[k] = saved[k];
+  } catch { /* 存档坏了就用默认，不打断进房 */ }
+
+  function applyDeco() {
+    const room = document.getElementById('room');
+    if (!room) return;
+    const w = DECO_PRESETS.wall.find((p) => p.id === deco.wall) || DECO_PRESETS.wall[0];
+    const r = DECO_PRESETS.rug.find((p) => p.id === deco.rug) || DECO_PRESETS.rug[0];
+    const s = DECO_PRESETS.sofa.find((p) => p.id === deco.sofa) || DECO_PRESETS.sofa[0];
+    room.style.setProperty('--wall1', w.c[0]);
+    room.style.setProperty('--wall2', w.c[1]);
+    room.style.setProperty('--floor1', w.c[2]);
+    room.style.setProperty('--floor2', w.c[3]);
+    room.style.setProperty('--rug', r.c);
+    room.style.setProperty('--sofa1', s.c[0]);
+    room.style.setProperty('--sofa2', s.c[1]);
+    paintDecoSwatches();
+  }
+  function paintDecoSwatches() {
+    document.querySelectorAll('.deco-grp').forEach((grp) => {
+      const key = grp.dataset.grp;
+      const host = grp.querySelector('.swatches');
+      if (!host) return;
+      host.innerHTML = DECO_PRESETS[key].map((p) => {
+        const bg = Array.isArray(p.c) ? `linear-gradient(135deg,${p.c[0]},${p.c[1] || p.c[0]})` : p.c;
+        return `<button type="button" class="sw ${deco[key] === p.id ? 'on' : ''}" data-key="${key}" data-id="${p.id}" title="${p.name}" style="background:${bg}"></button>`;
+      }).join('');
+    });
+  }
+  const decoModal = document.getElementById('decoModal');
+  function openDeco() { paintDecoSwatches(); decoModal.hidden = false; }
+  function closeDeco() { decoModal.hidden = true; }
+  const toolboxEl = document.getElementById('toolbox');
+  if (toolboxEl) toolboxEl.addEventListener('click', openDeco);
+  decoModal.addEventListener('click', (e) => {
+    const sw = e.target.closest('.sw');
+    if (sw) { deco[sw.dataset.key] = sw.dataset.id; applyDeco(); try { localStorage.setItem(DECO_KEY, JSON.stringify(deco)); } catch {} return; }
+    if (e.target === decoModal || e.target.id === 'btnCloseDeco') closeDeco();
+  });
+  document.getElementById('btnDecoReset').addEventListener('click', () => {
+    deco = Object.assign({}, DECO_DEFAULT);
+    applyDeco();
+    try { localStorage.setItem(DECO_KEY, JSON.stringify(deco)); } catch {}
+    showBubble('屋子恢复成刚住进来的样子');
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !decoModal.hidden) closeDeco(); });
+  applyDeco();
+
+  /* 双击猫 = 逗猫棒（本地反应，不打扰对方） */
+  el.pet.addEventListener('dblclick', () => {
+    clearTimeout(petClickTimer);
+    popHearts(4, '✨');
+    showBubble(PLAY_LINES[Math.floor(Math.random() * PLAY_LINES.length)]);
+    el.pet.style.left = (14 + Math.random() * 72) + '%';
+    el.pet.classList.remove('squish');
+    void el.pet.offsetWidth;
+    el.pet.classList.add('squish');
+  });
 
   /* ---------------- 电话：把邀请链接掏出来 ----------------
      地址由服务端按网卡枚举（/api/links），和放映厅那个「邀请」同一份数据源，
@@ -709,8 +838,9 @@
       if (m.t === 'pet') {
         applyPet(m.pet);
         const mine = S.me && m.act && m.by && m.by === myName;
-        if (m.act === 'pat') { popHearts(5); showBubble(mine ? '它被摸得舒服地眯起眼' : `${m.by} 摸了摸猫`); }
-        if (m.act === 'feed') { popHearts(3, '🍚'); showBubble(mine ? '吃得很香' : `${m.by} 喂了一口`); }
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        if (m.act === 'pat') { popHearts(5); showBubble(mine ? pick(PAT_LINES) : `${m.by} 摸了摸猫`); }
+        if (m.act === 'feed') { popHearts(3, '🍚'); showBubble(mine ? pick(FEED_LINES) : `${m.by} 喂了一口`); }
         if (m.act === 'walk') { el.pet.style.left = m.pet.x + '%'; }
       }
     };
@@ -803,7 +933,13 @@
     }, 4000 + Math.random() * 5000);
   }
 
-  el.pet.addEventListener('click', () => act('pat'));
+    /* 单击 = 摸摸头（延迟 260ms 再发，给双击留出时间；否则双击会先触发两次摸猫，
+     台词被"摸摸头"覆盖掉，逗猫棒那句就看不见了） */
+  let petClickTimer = 0;
+  el.pet.addEventListener('click', () => {
+    clearTimeout(petClickTimer);
+    petClickTimer = setTimeout(() => act('pat'), 260);
+  });
 
   /* ---------------- 两个物件：电视=一起看，耳机=一起听 ---------------- */
   // 电视里的放映厅跑在一个 iframe 里：位置靠 CSS 过渡在"贴着电视"和"全屏"之间挪，
