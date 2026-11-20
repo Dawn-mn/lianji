@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const qrcode = require('qrcode-generator');
 const bili = require('./lib/bili');
+const netease = require('./lib/netease');
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -471,22 +472,32 @@ async function musicCommand(room, client, msg, send) {
     const to = Number(msg.to);
     if (!Number.isInteger(from) || !Number.isInteger(to)) return;
     if (from < 0 || from >= m.queue.length || to < 0 || to >= m.queue.length || from === to) return;
+    // 先把"此刻播到哪"结算掉，否则广播出去的 pos 还停在旧时间点，两边都会往回跳
+    const posNow = m.pos + (m.playing ? (now - m.at) / 1000 : 0);
     const [item] = m.queue.splice(from, 1);
     m.queue.splice(to, 0, item);
     if (from === m.idx) m.idx = to;
     else if (from < m.idx && to >= m.idx) m.idx -= 1;
     else if (from > m.idx && to <= m.idx) m.idx += 1;
-    m.track = m.queue[m.idx] || null;
+    // 排序不换歌：m.track 一个字都不动，只把下标对准
+    m.track = m.track || m.queue[m.idx] || null;
+    m.pos = posNow;
+    m.at = now;
   } else if (act === 'queue-del') {
     const i = Number(msg.idx);
     if (!Number.isInteger(i) || i < 0 || i >= m.queue.length || m.queue.length <= 1) return;
+    const posNow = m.pos + (m.playing ? (now - m.at) / 1000 : 0);
     m.queue.splice(i, 1);
-    if (i < m.idx) m.idx -= 1;
-    else if (i === m.idx) {
-      m.idx = Math.min(m.idx, m.queue.length - 1);
+    if (i < m.idx) {
+      m.idx -= 1;
+      m.pos = posNow; m.at = now;      // 删的是前面的歌，当前这首不受影响
+    } else if (i === m.idx) {
+      m.idx = Math.min(i, m.queue.length - 1);
       m.track = m.queue[m.idx];
       m.pos = 0;
       m.at = now;
+    } else {
+      m.pos = posNow; m.at = now;
     }
   } else if (act === 'play') {
     m.playing = true; m.pos = Math.max(0, Number(msg.pos) || 0); m.at = now;
@@ -513,7 +524,8 @@ async function musicCommand(room, client, msg, send) {
   }
   m.by = client.id;
   m.byName = client.name;
-  m.at = Date.now();
+  // 注意：这里**不要**再改 m.at —— resolveTrackAudio 可能要下载几秒，
+  // 若在它之后再盖一次时间戳，pos 会停在旧位置、at 却是新时间，两边都会往回跳。
   broadcast(room, { t: 'music', music: m, act, by: client.id, name: client.name });
 }
 
@@ -778,6 +790,23 @@ async function handleFav(req, res, query) {
  * 粘贴歌单（网易云/QQ 音乐导出的"歌名 - 歌手"文本）：
  * 一行一首，逐行去 B 站搜，取第一条能用的。并发 3，最多 40 行。
  */
+/**
+ * 读一个网易云歌单，只返回"歌名 - 歌手"清单，真正的匹配还是走 /api/music/import。
+ * 这样抓取和匹配各管一段：网易云挂了不影响匹配逻辑，B 站匹配失败也不影响抓取。
+ */
+async function handleNetease(req, res, query) {
+  try {
+    const q = (query.get('q') || query.get('id') || '').trim();
+    if (!q) return sendJSON(res, 400, { error: '缺歌单链接或 id' });
+    const r = await netease.getPlaylistSongs(q, 40);
+    console.log('[netease] 读到歌单《%s》%d 首', r.name, r.lines.length);
+    sendJSON(res, 200, { name: r.name, count: r.lines.length, text: r.lines.join('\n') });
+  } catch (e) {
+    console.error('[netease]', e.message);
+    sendJSON(res, 400, { error: e.message || '读取网易云歌单失败' });
+  }
+}
+
 async function handleImport(req, res) {
   if (req.method !== 'POST') return sendJSON(res, 405, { error: '用 POST' });
   try {
@@ -832,6 +861,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/api/fav/folders') return void handleFavFolders(req, res);
   if (u.pathname === '/api/fav') return void handleFav(req, res, u.searchParams);
   if (u.pathname === '/api/music/import') return void handleImport(req, res);
+  if (u.pathname === '/api/music/netease') return void handleNetease(req, res, u.searchParams);
   if (u.pathname === '/api/login') return void handleLogin(req, res);
   if (u.pathname === '/api/qr') return void handleQrNew(req, res);
   if (u.pathname === '/api/qr/poll') return void handleQrPoll(req, res, u.searchParams);
