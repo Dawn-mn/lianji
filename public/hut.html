@@ -1586,6 +1586,28 @@
   window.__tv = { TV, open: openScreen, close: closeScreen, screen: tvScreen };
   // 点电视跳去放映厅时先主动告辞：成员列表里就不会留一条僵尸等 45 秒
   addEventListener('pagehide', () => send({ t: 'bye' }));
+
+  /* 首次进入的一次性说明：只在这台浏览器第一次打开时出现一次。
+     不是广告也不是免责声明甩锅——是让人知道"内容不是这个程序提供的"。 */
+  try {
+    if (!localStorage.getItem('lx_consent')) {
+      const box = document.createElement('div');
+      box.className = 'modal';
+      box.innerHTML = `
+        <div class="modal-card">
+          <h2>先说一句</h2>
+          <p class="sub">这个小屋只是个"一起看/一起听的播放器 + 聊天室"，它自己不提供任何视频或音乐。</p>
+          <p class="dim">播放的内容来自内容平台的公开链接，版权属于上传者和平台。自己家、朋友之间用没问题；别拿它做公开的内容聚合服务。</p>
+          <p class="dim">麦克风只有在 <b>https</b> 或本机 <b>localhost</b> 下才被浏览器允许——用内网 IP 打开时连麦会失败，这不是 bug。</p>
+          <button class="ok" id="btnConsent">知道了，进去</button>
+        </div>`;
+      document.body.appendChild(box);
+      document.getElementById('btnConsent').addEventListener('click', () => {
+        try { localStorage.setItem('lx_consent', '1'); } catch {}
+        box.remove();
+      });
+    }
+  } catch { /* localStorage 被禁用就跳过，不拦人 */ }
 })();
 </script>
 </body>

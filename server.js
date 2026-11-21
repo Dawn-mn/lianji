@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const qrcode = require('qrcode-generator');
 const bili = require('./lib/bili');
+const source = require('./lib/source');
 const netease = require('./lib/netease');
 
 const PORT = Number(process.env.PORT || 8080);
@@ -855,6 +856,14 @@ const server = http.createServer((req, res) => {
     if (visits.length > 50) visits.shift();
     console.log(`[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${remote} ${req.method} ${u.pathname}${u.search ? '?' + u.search.slice(1, 40) : ''}`);
   }
+  // 取流层总开关：关掉之后这个实例就只放"已有的地址"，不再碰内容平台
+  if (!source.biliEnabled()) {
+    const gated = ['/api/resolve', '/api/search', '/api/audio', '/api/fav/folders', '/api/fav', '/api/music/import', '/api/qr', '/api/qr/poll'];
+    if (gated.includes(u.pathname)) return sendJSON(res, 403, source.DISABLED);
+  }
+  if (u.pathname === '/api/config') {
+    return sendJSON(res, 200, { biliFetch: source.biliEnabled(), loggedIn: bili.hasLogin() });
+  }
   if (u.pathname === '/api/resolve') return void handleResolve(req, res, u.searchParams);
   if (u.pathname === '/api/search') return void handleSearch(req, res, u.searchParams);
   if (u.pathname === '/api/audio') return void handleAudio(req, res, u.searchParams);
@@ -1025,7 +1034,13 @@ server.listen(PORT, HOST, () => {
   console.log(`\n  🎬  一起看放映厅已启动`);
   console.log(`     本机： http://127.0.0.1:${PORT}`);
   for (const [name, addr] of Object.entries(os_ips())) console.log(`     ${name}： http://${addr}:${PORT}`);
-  console.log(`     登录态： ${bili.hasLogin() ? '有 SESSDATA，可看 1080P / 4K' : '未登录（多数视频 720P，部分 1080P）'}\n`);
+  console.log(`     登录态： ${bili.hasLogin() ? '有 SESSDATA，可看 1080P / 4K' : '未登录（多数视频 720P，部分 1080P）'}`);
+  console.log(`     取流层： ${source.biliEnabled() ? '开启（会去 B 站取流）' : '已关闭（ENABLE_BILI_FETCH=0，只能放已有地址）'}`);
+  if (source.biliEnabled()) {
+    console.log('     ⚠️  仅供个人/家庭自用：内容版权属于上传者与平台，别拿它做公开的内容聚合服务。\n');
+  } else {
+    console.log('');
+  }
 });
 
 function os_ips() {
