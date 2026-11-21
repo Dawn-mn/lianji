@@ -705,3 +705,141 @@ GET /x/v3/fav/resource/list?media_id=<id>&pn=1&ps=20&platform=web
 | P2P（WebRTC 直连） | 中 | 加"落盘/审计/多人房"要回到服务器，得补一整套 |
 
 一句话总结：**我们选了"最容易加功能、但最不适合横向扩展"的那一档**——两个人的屋子，这个取舍是对的。真要扩到 100 个房间 200 人，第一步不是换框架，而是把房间状态从内存搬到 Redis/JSON 文件，再谈多进程。
+
+## 十一、别人怎么用：三种部署方式
+
+先读这一行：**这个项目只做"把公开视频/音频转发给你和另一个人看"的技术演示，不含任何内容**。自己家/朋友小范围用没问题；拿它做公开的内容聚合服务，会踩内容平台的服务协议。详见 `LICENSE` 末尾那几条说明。
+
+### 11.1 关键前提：HTTPS 不是可选项
+
+浏览器的 **secure context（安全上下文）** 规则：`getUserMedia`（麦克风）、剪贴板、Service Worker 这些能力，只在 **`https://`** 或 **`http://localhost`** 下可用。
+
+所以：
+
+- 你在自己电脑上开 `http://127.0.0.1:8080/` → 麦克风能用（localhost 例外）
+- 朋友用 `http://172.26.x.x:8080/` 打开 → **麦克风会被浏览器直接拒绝**，连麦功能等于不存在
+
+要让别人能连麦，必须给它一个 https 地址。下面的「方式二」「方式三」都自带自动证书。
+
+### 11.2 方式一：用你自己的电脑（最简单，适合同一个 WiFi）
+
+Windows：解压 → 双击 `启动.vbs` → 托盘里右键 → 「打开小屋」。别人用同一个 WiFi 的话，点屋里的**电话**，弹出来的局域网地址发给他就行。
+
+异地（不在同一个 WiFi）：装一个虚拟局域网工具，两个人都装同一个，然后用它给的 IP：
+
+| 工具 | 特点 | 命令/操作 |
+|---|---|---|
+| **Tailscale** | 免费、自动 NAT 穿透成功率高、每台机器一个固定 100.x IP | 双方安装登录同一账号（或共享） |
+| **Radmin VPN** | 免费、Windows 友好 | 双方加入同一个网络 |
+| ZeroTier | 更接近传统 VPN | 建网络 → 双方 join |
+
+代价：**没有 https**，所以异地时**连麦用不了**（只能看片 + 打字）。要连麦就得走下面两种。
+
+### 11.3 方式二：自己的云服务器 + Docker（推荐给"想给朋友用"）
+
+一台 1 核 1G 的小机器就够（30–50 元/月），加一个域名（几十元/年）。
+
+```bash
+# 1) 装 Docker（Ubuntu/Debian 一句）
+curl -fsSL https://get.docker.com | sh
+
+# 2) 把项目拷上去，进入目录
+cd lianji
+
+# 3) 起服务（第一次会构建镜像，约 1–2 分钟）
+SITE_HOST=love.example.com docker compose up -d
+```
+
+`SITE_HOST` 填你的域名，并且**先把域名 A 记录指向这台服务器**。Caddy 会自己去申请 Let's Encrypt 证书（免费、90 天自动续期），第一次访问稍等几秒。
+
+起完就能用：
+
+| 地址 | 用途 |
+|---|---|
+| `https://love.example.com/` | 小屋（主页） |
+| `https://love.example.com/theater.html?r=房间号` | 放映厅 |
+| `https://love.example.com/api/health` | 健康检查，返回 `{"ok":true,...}` 就说明活着 |
+
+**流量要算清楚**（这点很关键）：视频必须过服务器，720P 约 1.95Mbps →
+
+- 两个人看 1 小时 ≈ **1.76GB**
+- 云厂商流量 0.5–0.8 元/GB → **每小时 0.9–1.4 元**
+- 只开「一起听」（音频约 315kbps）→ 两人 1 小时 ≈ **284MB**，成本降到 1/6
+
+所以：**自己人用，优先一起听；看片要限时长**，否则月底账单会咬人。
+
+### 11.4 方式三：没有 Docker 的裸机（install.sh + systemd）
+
+```bash
+bash install.sh          # 检查 Node、装依赖、建 data/cache 目录
+node server.js           # 前台跑一下看能不能起来
+```
+
+要开机自启，写一个 systemd 单元（`/etc/systemd/system/lianji.service`）：
+
+```ini
+[Unit]
+Description=Lianji (一起看)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/lianji
+Environment=PORT=8080
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+# 用普通用户跑，别用 root
+User=lianji
+Group=lianji
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now lianji
+```
+
+前面再放一个 Caddy 做 https（不装 Docker 也能单独装 Caddy）：
+
+```
+love.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+### 11.5 环境变量与数据落在哪
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `PORT` | `8080` | 监听端口 |
+| `HOST` | `0.0.0.0` | 监听地址。只让本机/反代访问就写 `127.0.0.1` |
+| `BILI_SESSDATA` | 无 | 想直接开 1080P 时填（不想在网页里扫码的话） |
+| `BILI_COOKIE` | 无 | 整段 Cookie（同理，二选一） |
+
+| 路径 | 内容 | 要不要备份 | 会不会进 git |
+|---|---|---|---|
+| `cookies.txt` | 扫码登录后的 Cookie | 要（丢了重新扫） | ❌ 已在 `.gitignore` |
+| `data/queue.json` | 歌单（重启后还在） | 建议 | ❌ |
+| `cache/audio/*.m4s` | 音频缓存，几 MB/首 | 不用，删了会重新下 | ❌ |
+| `screenshots/` | 文档截图 | —— | ✅ |
+
+**权限提醒**：`cookies.txt` 等于你的 B 站登录态。服务器上 `chmod 600 cookies.txt`，别放进任何会同步的目录（网盘、Dropbox）。
+
+### 11.6 别人部署时会踩的坑
+
+| 现象 | 原因 | 怎么办 |
+|---|---|---|
+| `docker compose up` 卡在构建 | 国内拉 `node:22-alpine` 慢 | 配镜像加速，或先在本地 `docker build` 再 `docker save/load` |
+| 域名打开是 `NET::ERR_CERT_AUTHORITY_INVALID` | 证书还没申请下来 / 域名没解析对 | 等 30 秒；`docker compose logs caddy` 看报错 |
+| 打开是 404 而且要手动加 `/hut.html` | 反代把路径改写了 | Caddy 用 `reverse_proxy app:8080`（不要加 `rewrite`） |
+| 麦克风按钮点了没反应 | 用的是 http 地址 | 换成 https（见 11.1） |
+| 两个人的画面对不上 | 服务器时钟不准 | `timedatectl set-ntp true`（同步时间对同步算法很关键） |
+| 播放一半断了 | 反代超时 | 确认 `Caddyfile` 里有 `flush_interval -1` |
+
+### 11.7 许可证
+
+MIT（见 `LICENSE`）。意思是：你可以自由使用、修改、再分发、甚至商用，只要保留版权声明、不追究作者责任。末尾那段中文说明不是许可证条款，只是把"别拿它做公开内容聚合"讲明白。
+

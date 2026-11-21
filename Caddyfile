@@ -1,0 +1,18 @@
+# Caddy 反代 + 自动 HTTPS
+# SITE_HOST 由 docker-compose 的环境变量传进来（默认 :80，也就是只走 http，方便本地测试）
+#
+# WebSocket 不用额外配置：Caddy 的 reverse_proxy 会自动升级连接。
+
+{$SITE_HOST} {
+	encode gzip zstd
+
+	# 媒体流是长连接 + 大文件，别让反代提前断开
+	reverse_proxy app:8080 {
+		flush_interval -1
+	}
+
+	header {
+		# 只暴露最少的信息
+		-Server
+	}
+}

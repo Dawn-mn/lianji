@@ -1,0 +1,39 @@
+# 一条命令起整套：docker compose up -d
+# 起完后访问 https://<你的域名>/  —— 证书由 Caddy 自动申请、自动续期
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      # 房间里两个人 + 屋里的小猫都靠这条长连接，端口别乱改（改了要同步改 Caddyfile）
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      TZ: "Asia/Shanghai"
+      # 想开 1080P 就填你自己的 SESSDATA（不要提交进 git！）
+      # BILI_SESSDATA: ""
+    volumes:
+      - ./data:/app/data       # 歌单等运行状态
+      - ./cache:/app/cache     # 音频缓存（可随时删）
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # 改成你自己的域名；Caddy 会用它去申请证书。测试时留空 = 只走 http
+      SITE_HOST: "${SITE_HOST:-:80}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

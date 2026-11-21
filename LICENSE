@@ -1,0 +1,32 @@
+MIT License
+
+Copyright (c) 2026 Dawn-mn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+额外说明（不是 MIT 条款的一部分，但有法律意义）：
+
+1. 本软件只做"把公开视频/音频转发给自己和另一个人看"的技术演示，
+   不含任何音视频内容。所有内容版权属于原始上传者与平台。
+2. 使用者需自行确认自己的使用方式符合所在地区法律与所用平台的服务协议。
+   作者不鼓励、也不授权任何人用它做公开的内容聚合服务。
+3. 项目里"由服务端补 Referer 取流"的做法是为了绕过浏览器同源限制的技术研究；
+   如果平台调整策略导致失效或产生纠纷，作者不承担责任。
