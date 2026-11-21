@@ -1118,6 +1118,13 @@ function pushChatVisual(m, mine) {
   setTimeout(() => { b.classList.add('dim'); b.classList.remove('old'); }, 3500);
   setTimeout(() => b.classList.add('old'), 9000);
 }
+function emitEmote(text) {
+  // 只发 kind，不发原文。没装 emote.js 时静默跳过（老页面不会报错）。
+  if (!window.LXEmote) return;
+  const r = window.LXEmote.classify(text);
+  if (!r || r.kind === 'neutral') return;
+  send({ t: 'emote', kind: r.kind, hard: !!r.hard, gesture: r.gesture || '' });
+}
 function renderSystem(text) {
   const d = document.createElement('div');
   d.className = 'msg sys';
@@ -1129,6 +1136,7 @@ function sendChat() {
   const text = el.chatInput.value.trim();
   if (!text) return;
   send({ t: 'chat', text });
+  emitEmote(text);
   el.chatInput.value = '';
 }
 el.btnSend.onclick = sendChat;
@@ -1142,6 +1150,7 @@ if (IS_EMBED && el.composer) {
     const text = (el.qInput.value || '').trim();
     if (!text) return;
     send({ t: 'chat', text });
+    emitEmote(text);
     el.qInput.value = '';
   });
 }

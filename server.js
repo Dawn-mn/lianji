@@ -976,6 +976,19 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (t === 'emote') {
+      // 互动聊天的"信号层"：客户端在本地把一句话压成 kind，只把 kind 发过来。
+      // 服务器不认识原文、也不存原文——这是刻意的（私密对话不出本机）。
+      // 这里只做白名单校验与转发，怎么呈现交给各端的渲染器，以后换 UI 不用动这里。
+      const KINDS = ['happy', 'cozy', 'sad', 'angry', 'surprise', 'gesture'];
+      const kind = String(msg.kind || '').slice(0, 12);
+      if (!KINDS.includes(kind)) return;
+      const hard = !!msg.hard;
+      const g = kind === 'gesture' ? String(msg.gesture || '').slice(0, 4) : '';
+      broadcast(room, { t: 'emote', kind, hard, gesture: g, by: client.id, name: client.name, at: Date.now() });
+      return;
+    }
+
     if (t === 'pet') {
       // 小屋桌宠：状态存在房间里，动作广播出去——后来的人也能看到同一只猫、同一个心情
       const act = String(msg.act || '').slice(0, 12);

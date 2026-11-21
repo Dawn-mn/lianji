@@ -835,7 +835,13 @@
       if (m.t === 'music-error') { showBubble('放不出来：' + (m.error || '未知原因')); }
       if (m.t === 'members') renderMembers(m.members);
       if (m.t === 'video') onRoomVideo(!!m.video);
-      if (m.t === 'pet') {
+      if (m.t === 'emote') {
+      // 互动聊天的"呈现层"入口：默认什么都不做（现在还没定 UI）。
+      // 想加表现形式时，在 hut 里定义 window.onEmote = (m) => {...} 即可，
+      // 不用改协议、不用改服务器。
+      if (typeof window.onEmote === 'function') { try { window.onEmote(m); } catch (e) {} }
+    }
+    if (m.t === 'pet') {
         applyPet(m.pet);
         const mine = S.me && m.act && m.by && m.by === myName;
         const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
