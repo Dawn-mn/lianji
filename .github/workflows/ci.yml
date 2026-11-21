@@ -1,0 +1,73 @@
+name: ci
+
+# 为什么要有这个：本地没有 Docker / 没有 bash，装不装得起来没法在本机验证。
+# 让它每次 push 都在云端真跑一遍 —— 别人点了"部署"之前，至少这里已经过了。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    name: 语法与冒烟（Node 22）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev
+      - name: node --check 每一个 js
+        run: |
+          set -e
+          for f in server.js lib/*.js public/app.js; do
+            echo "check $f"
+            node --check "$f"
+          done
+      - name: hut.html 内联脚本单独抽出来检查
+        run: |
+          node -e "const fs=require('fs');const s=fs.readFileSync('public/hut.html','utf8');const m=s.match(/<script>([\s\S]*)<\/script>/);fs.writeFileSync('/tmp/hut.js',m[1]);"
+          node --check /tmp/hut.js
+      - name: bash 语法检查 install.sh
+        run: bash -n install.sh
+      - name: 起服务并打健康接口
+        run: |
+          node server.js & echo $! > /tmp/pid
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8080/api/health > /tmp/health.json; then break; fi
+            sleep 0.5
+          done
+          cat /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+          kill "$(cat /tmp/pid)"
+      - name: 取流开关关掉后必须是 403
+        run: |
+          ENABLE_BILI_FETCH=0 PORT=8081 node server.js & echo $! > /tmp/pid2
+          sleep 2
+          code=$(curl -s -o /tmp/deny.json -w '%{http_code}' http://127.0.0.1:8081/api/resolve?q=BV1GJ411x7h7)
+          echo "status=$code body=$(cat /tmp/deny.json)"
+          test "$code" = "403"
+          grep -q 'bili-disabled' /tmp/deny.json
+          kill "$(cat /tmp/pid2)"
+
+  docker:
+    name: 镜像能构建 + compose 配置合法
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -t lianji:ci .
+      - name: compose config（只校验，不启动）
+        run: SITE_HOST=localhost docker compose config --quiet
+      - name: 容器里能起来并回 200
+        run: |
+          docker run -d --name lianji-ci -p 18080:8080 lianji:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/api/health > /tmp/h.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/h.json
+          grep -q '"ok":true' /tmp/h.json
+          docker rm -f lianji-ci
