@@ -367,6 +367,20 @@
     .acts button{flex:1; padding:11px 10px}
     .hint{width:100%; text-align:center}
   }
+/* 互动聊天 · 呈现层（整块可删，不影响判定与协议） */
+#pet.emo-happy{animation:emoHop .5s ease-in-out 3}
+#pet.emo-sad{animation:emoDroop 2.4s ease-in-out}
+#pet.emo-angry{animation:emoShake .16s linear 8}
+#pet.emo-surprise{animation:emoPop .5s ease-out 2}
+#pet.emo-cozy{animation:emoLean 2.4s ease-in-out}
+@keyframes emoHop{0%,100%{transform:translateY(0)}40%{transform:translateY(-12px)}}
+@keyframes emoDroop{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(7px) scaleY(.9)}}
+@keyframes emoShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@keyframes emoPop{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes emoLean{0%,100%{transform:rotate(0)}50%{transform:rotate(-6deg)}}
+.emoji-rain{position:fixed; top:-48px; z-index:92; pointer-events:none; font-size:30px; line-height:1;
+  animation-name:emoFall; animation-timing-function:linear; animation-fill-mode:forwards}
+@keyframes emoFall{to{transform:translateY(115vh) rotate(220deg); opacity:0}}
 </style>
 </head>
 <body>
@@ -818,6 +832,61 @@
   let ws = null;
   const wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
 
+  /* ---------------- 互动聊天：情绪 → 猫的动作 + 激烈时掉 emoji ---------------- */
+  const EMO_EMOJI = {
+    happy: ['✨', '💖', '🎉'],
+    sad: ['💧', '🌧️'],
+    angry: ['💢', '🔥'],
+    surprise: ['❕', '😲'],
+    cozy: ['💗', '🫧'],
+    gesture: ['💞'],
+  };
+  const EMO_LINE = {
+    happy: ['尾巴摇起来了', '开心得转了个圈'],
+    sad: ['耳朵耷下来了', '趴下把脸埋进爪子里'],
+    angry: ['背对着你，尾巴甩得啪啪响', '炸毛了'],
+    surprise: ['耳朵一下竖起来', '吓得跳了一下'],
+    cozy: ['往屏幕这边蹭了蹭', '眯起眼睛靠过来'],
+    gesture: ['扑过来蹭了蹭'],
+  };
+  let emoTimer = 0;
+  function emoCat(m) {
+    const pet = document.getElementById('pet');
+    if (!pet || !m || !m.kind) return;
+    const cls = 'emo-' + m.kind;
+    pet.classList.remove('emo-happy', 'emo-sad', 'emo-angry', 'emo-surprise', 'emo-cozy');
+    void pet.offsetWidth;              // 强制重排，让同一个动画能连播
+    pet.classList.add(cls);
+    clearTimeout(emoTimer);
+    emoTimer = setTimeout(() => pet.classList.remove(cls), 2600);
+    const lines = EMO_LINE[m.kind];
+    if (lines && lines.length) showBubble(lines[Math.floor(Math.random() * lines.length)]);
+  }
+  function emoRain(kind, hard) {
+    const set = EMO_EMOJI[kind];
+    if (!set) return;
+    const n = hard ? 14 : 6;           // "激烈"（!!/叠字）就下得多
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement('span');
+      s.className = 'emoji-rain';
+      s.textContent = set[i % set.length];
+      s.style.left = (4 + Math.random() * 90) + 'vw';
+      s.style.animationDuration = (1.5 + Math.random() * 1.7).toFixed(2) + 's';
+      s.style.animationDelay = (Math.random() * 0.6).toFixed(2) + 's';
+      s.style.fontSize = (22 + Math.random() * 16).toFixed(0) + 'px';
+      document.body.appendChild(s);
+      const kill = () => { if (s.parentNode) s.remove(); };
+      s.addEventListener('animationend', kill);
+      setTimeout(kill, 5000);          // 兜底：animationend 不一定来（切标签页会暂停）
+    }
+  }
+  function onEmoteMsg(m) {
+    if (!m || !m.kind) return;
+    emoCat(m);
+    if (m.hard) emoRain(m.kind, true); // 普通情绪只动猫，免得刷屏
+  }
+  window.onEmote = onEmoteMsg;         // 也留成调试/扩展入口
+
   function connect() {
     ws = new WebSocket(wsUrl);
     ws.onopen = () => { send({ t: 'hello', room: roomCode, name: myName }); startPing(); };
@@ -836,10 +905,9 @@
       if (m.t === 'members') renderMembers(m.members);
       if (m.t === 'video') onRoomVideo(!!m.video);
       if (m.t === 'emote') {
-      // 互动聊天的"呈现层"入口：默认什么都不做（现在还没定 UI）。
-      // 想加表现形式时，在 hut 里定义 window.onEmote = (m) => {...} 即可，
-      // 不用改协议、不用改服务器。
-      if (typeof window.onEmote === 'function') { try { window.onEmote(m); } catch (e) {} }
+      // 互动聊天 · 呈现层：情绪走猫的动作；"激烈"的额外掉一波 emoji。
+      // 想换呈现方式只改 EMO_* 与 emoCat/emoRain，判定与协议都不动。
+      if (typeof onEmoteMsg === 'function') { try { onEmoteMsg(m); } catch (e) {} }
     }
     if (m.t === 'pet') {
         applyPet(m.pet);
