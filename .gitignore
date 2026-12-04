@@ -3,6 +3,10 @@ node_modules/
 
 # 密钥：登录 B 站后存下来的 Cookie，绝对不能提交
 cookies.txt
+# 凭据也允许放在 *.local.* 里（规则 2 的兜底约定），一律不进库
+.env
+.env.*
+*.local.*
 
 # 日志、临时文件
 *.log
