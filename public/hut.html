@@ -886,6 +886,12 @@
     if (m.hard) emoRain(m.kind, true); // 普通情绪只动猫，免得刷屏
   }
   window.onEmote = onEmoteMsg;         // 也留成调试/扩展入口
+  window.__mu = {                      // 调试钩子（和 window.__tv 一样，便于自动化验证）
+    apply: (m, act) => musicApply(m, act),
+    retry: (bvid) => retryAudio(bvid),
+    get track() { return MU.track; },
+    audio: () => audio,
+  };
 
   function connect() {
     ws = new WebSocket(wsUrl);
@@ -1227,12 +1233,25 @@
     MU.pos = Number(m.pos) || 0;
     MU.at = m.at || Date.now();
     const isQueue = act === 'queue-add' || act === 'queue-move' || act === 'queue-del';
-    if (MU.track && MU.track.audioUrl && changed) {
-      audio.src = MU.track.audioUrl;
-      try { audio.load(); } catch {}
-      loadedAt = Date.now();      // 刚换源，别立刻硬跳（会听起来像"开头又放一遍"）
-      // 换歌时浏览器要求有用户手势才让出声，先试一次，被拦就提示点一下
-      audio.play().catch(() => {});
+    if (changed) {
+      // 换歌必须处理"换没换成功"两种情况。
+      // 老代码是 if (MU.track && MU.track.audioUrl && changed) —— 地址缺失时整段跳过，
+      // 于是界面换了、audio 元素里还是上一首，听起来就是"标题变了声音没变"。
+      if (MU.track && MU.track.audioUrl) {
+        audio.src = MU.track.audioUrl;
+        try { audio.load(); } catch {}
+        loadedAt = Date.now();    // 刚换源，别立刻硬跳（会听起来像"开头又放一遍"）
+        // 换歌时浏览器要求有用户手势才让出声，先试一次，被拦就提示点一下
+        audio.play().catch(() => {});
+      } else {
+        // 没有音频地址：宁可先安静，也不能把上一首留在元素里
+        try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch {}
+        loadedAt = Date.now();
+        if (MU.track) {
+          showBubble('这首还没取到音频，正在重试…');
+          retryAudio(MU.track.bvid);
+        }
+      }
     }
     musicSync(!isQueue && !changed);   // 队列增删改只重渲染，不强制对齐
     renderMusic();
@@ -1240,6 +1259,36 @@
       if (act === 'load') showBubble(`${byName} 放了一首`);
       else if (act === 'next' || act === 'prev') showBubble(`${byName} 切歌了`);
     }
+  }
+
+  /* 没有音频地址时的补救：向服务器单独要一次这首歌的地址。
+     成功后只有在"人还没切到别的歌"时才挂上去，避免追尾覆盖。 */
+  const audioRetry = new Map();   // bvid -> 已重试次数
+  function retryAudio(bvid) {
+    if (!bvid) return;
+    const n = audioRetry.get(bvid) || 0;
+    if (n >= 2) return;           // 最多补两次，避免刷接口
+    audioRetry.set(bvid, n + 1);
+    const wait = 800 * (n + 1);
+    setTimeout(async () => {
+      try {
+        const r = await fetch('/api/audio?bvid=' + encodeURIComponent(bvid));
+        if (!r.ok) throw new Error('http ' + r.status);
+        const d = await r.json();
+        if (!d || !d.audioUrl) throw new Error('no url');
+        if (!MU.track || MU.track.bvid !== bvid) return;   // 已经换走了，别追
+        MU.track.audioUrl = d.audioUrl;
+        audio.src = d.audioUrl;
+        try { audio.load(); } catch {}
+        loadedAt = Date.now();
+        audio.play().catch(() => {});
+        showBubble('音频找到了，继续放');
+      } catch (e) {
+        if (!MU.track || MU.track.bvid !== bvid) return;
+        showBubble(n >= 1 ? '这首真的取不到音频，换一首试试' : '取音频失败，再试一次…');
+        retryAudio(bvid);
+      }
+    }, wait);
   }
 
   /* 纠偏分三段（借鉴 Syncplay 的"慢放追 + 二次确认"思路）：
@@ -1299,7 +1348,9 @@
     const ct = audio.currentTime || 0;
     if (Math.abs(ct - lastCt) < 0.05) stallTicks += 1; else stallTicks = 0;
     lastCt = ct;
-    if (stallTicks >= 4 && Date.now() - lastRecover > 20000) {
+    if (stallTicks >= 4 && Date.now() - lastRecover > 20000 && audio.getAttribute('src')) {
+      // 注意最后那个条件：没有 src 时"卡住"是因为压根没地址（由 retryAudio 负责），
+      // 不该让看门狗再来插一脚，否则用户会先看到"正在重试"又看到"正在重连"。
       lastRecover = Date.now();
       stallTicks = 0;
       const want = musicExpect();
