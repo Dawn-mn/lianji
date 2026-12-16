@@ -23,3 +23,6 @@ cache/
 
 tmp-*
 data/
+
+# 原始截图可能含邀请地址、二维码和会话信息。文档示例使用 docs/images 中已核对的演示图。
+/screenshots/
